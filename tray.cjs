@@ -1,0 +1,40 @@
+const {chromium}=require('playwright'),assert=require('node:assert/strict')
+;(async()=>{
+ const b=await chromium.launch({executablePath:process.env.CHROME||'/usr/bin/chromium',args:['--no-sandbox','--no-proxy-server']})
+ try{
+  const p=await b.newPage({viewport:{width:390,height:844}})
+  p.on('pageerror',e=>console.error(e))
+  p.setDefaultTimeout(10000)
+  await p.goto('http://localhost:8787/')
+  await p.fill('#name','Danny')
+  const click=a=>p.click('[data-a="'+a+'"]')
+  await click('create')
+  const code=await p.innerText('.code')
+  const list=['Alex','Maya','Annabelle-Joseph','Nikita','Tom','Jake','Cleo','Simon','Kay','Kira','Patrick']
+  await Promise.all(list.map(async name=>{
+   const response=await p.request.post('http://localhost:8787/api',{data:{name,code,key:require('node:crypto').randomBytes(32).toString('hex'),v:2,op:'join'}})
+   assert((await response.json()).me)
+  }))
+  await p.getByText('Players · 12').waitFor()
+  await click('start');await click('open')
+  await p.waitForSelector('.picker')
+  assert.equal(await p.locator('.picker .grid button').count(),12)
+  const pick=name=>p.getByRole('button',{name,exact:true}).click()
+  await pick('Maya');await pick('Alex');await pick('Nikita');await pick('Tom')
+  await p.screenshot({path:'/tmp/tray.png',animations:'disabled'})
+  await p.reload()
+  await p.waitForSelector('.selected')
+  assert.equal(await p.locator('.slot').count(),1)
+  await pick('Jake')
+  await pick('Cleo');await pick('Simon');await pick('Kay');await pick('Kira')
+  await pick('Patrick');await pick('Annabelle-Joseph')
+  assert.equal(await p.locator('.slot').count(),5)
+  for(let width of [320,390,430,1000]){
+   await p.setViewportSize({width,height:width===320?568:844})
+   assert(await p.evaluate(()=>document.body.scrollWidth<=innerWidth&&document.querySelector('.actions').getBoundingClientRect().bottom<=innerHeight))
+  }
+  await click('undo:1')
+  assert.equal(await p.locator('.grid button:enabled').count(),2)
+  console.log('12-player tray, draft reload, 4 viewport sizes and undo passed')
+ }finally{await b.close()}
+})()

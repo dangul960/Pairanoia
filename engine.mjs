@@ -75,7 +75,7 @@ function deal(s,m,ids){
  let deck=shuffle(words).sort((a,b)=>recent(a)-recent(b))
  let players=shuffle(ids)
  s.teams=sizes.map((size,i)=>({ids:players.splice(0,size),word:deck[i]}))
- s.mode=mode
+ s.mode=mode;s.dealId=crypto.randomUUID()
  Object.assign(s,{ids,topic,difficulty,limit,seconds,phase:'Discussion',votes:{},result:null})
 }
 function stats(){return {points:0,wins:0,played:0,right:0,hits:0,voided:0,exposed:0,solo:0,soloWins:0,history:[]}}
@@ -97,7 +97,7 @@ function finish(s){
 }
 export function init(code){return {version:2,code,players:[],phase:'Lobby',rev:0,round:0,ids:[],recent:[],votes:{},limit:0}}
 export function tick(s,now){
- let alive=s.players.filter(p=>now-p.seen<30000)
+ let alive=s.players.filter(p=>!p.left&&now-p.seen<30000)
  if(alive.length&&!alive.some(p=>p.id===s.host)){s.host=alive[0].id;s.rev++}
  if(s.until&&now>=s.until){s.phase='Voting';s.until=0;s.rev++}
 }
@@ -112,11 +112,17 @@ export function act(s,m,now){
   s.players.push(p);s.host??=p.id
  }
  check(p,'Session unavailable')
- p.seen=now
+ p.seen=now;p.left=false
  tick(s,now)
  let active=['Discussion','Voting'].includes(s.phase)
  if(!['sync','join'].includes(op)){
   check(m.rev===s.rev,'State changed. Please retry.')
+  if(op==='leave'){
+   p.left=true
+   if(s.host===p.id)s.host=s.players.filter(q=>!q.left).sort((a,b)=>b.seen-a.seen)[0]?.id
+   s.rev++
+   return {left:true}
+  }
   if(op==='vote'){
    check(s.phase==='Voting'&&!s.votes[p.id])
    s.votes[p.id]=validate(s.ids,p.id,m,s.mode)
@@ -126,8 +132,8 @@ export function act(s,m,now){
    switch(op){
     case 'start':
      check(s.phase==='Lobby'&&(!s.limit||s.round<s.limit))
-     let ids=s.players.filter(q=>now-q.seen<15000).map(q=>q.id)
-     check(ids.length>=3,'Need three connected players')
+     let ids=s.players.filter(q=>!q.left).map(q=>q.id)
+     check(ids.length>=3,'Need three players')
      deal(s,m,ids);s.until=s.seconds?now+s.seconds*1000:0;break
     case 'open':check(s.phase==='Discussion');s.phase='Voting';s.until=0;break
     case 'finish':finish(s);break
@@ -142,8 +148,8 @@ export function act(s,m,now){
   }
  }
  let {code,phase,round,topic,host,rev,ids,result,until,difficulty,limit,seconds}=s
- return {mode:s.mode,code,phase,round,topic,host,rev,ids,result,until,difficulty,limit,seconds,now,me:p.id,
+ return {dealId:s.dealId,mode:s.mode,code,phase,round,topic,host,rev,ids,result,until,difficulty,limit,seconds,now,me:p.id,
  word:phase==='Discussion'?s.teams.find(t=>t.ids.includes(p.id))?.word:undefined,
- players:s.players.map(({key,seen,...q})=>({...q,online:now-seen<15000,submitted:!!s.votes[q.id]}))}
+ players:s.players.map(({key,seen,...q})=>({...q,online:!q.left&&now-seen<15000,submitted:!!s.votes[q.id]}))}
 }
 function clearRound(s){Object.assign(s,{phase:'Lobby',mode:null,teams:[],ids:[],votes:{},result:null,until:0})}
