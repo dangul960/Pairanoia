@@ -2,7 +2,7 @@
 
 ## Running the game
 
-Use Node 24 and npm ci. Run npm test, npm run dev, then npm run e2e in another terminal with CHROME set to a Chromium executable. Run node simulate.mjs for the seeded balance study. The GitHub Pages branch serves the root directly. For Workers Builds use npm run build and npm run deploy. After connecting a free Cloudflare account set worker in config.mjs to the deployed HTTPS origin without a trailing slash and verify Pages across devices.
+Use Node 24 and npm ci. Run npm test, npm run dev, then npm run e2e in another terminal with CHROME set to a Chromium executable. Run node simulate.mjs for the seeded balance study. The GitHub Pages branch serves the root directly. Cloudflare builds main with npm test && npm run build, then npx wrangler deploy. Preview builds disabled. Both https://dangul960.github.io/Pairanoia/ and https://pairanoia.dguller24.workers.dev use the same Worker. Keep the same origin on each phone throughout a game because browser storage is origin-specific.
 
 ## Architecture
 
@@ -15,7 +15,7 @@ Cloudflare Free supports server-side coordination, persistent storage through id
 
 ## Verification and balance
 
-Eight automated suites including sizes 3–20 and all 343 three-player and 2,401 four-player ballot patterns per canonical seating, treating missing and abstaining as equivalent and ignoring order within guesses. Local Wrangler integration covers 12 plus a spectator, permissions, concurrency and replay. Five isolated Chromium profiles played a round at 390×844 and desktop sizes. No physical iPhone, human playtest, production quota or external penetration test. Cloud deployment pending.
+Eight automated suites including sizes 3–20 and all 343 three-player and 2,401 four-player ballot patterns per canonical seating, treating missing and abstaining as equivalent and ignoring order within guesses. Local Wrangler integration covers 12 plus a spectator, permissions, concurrency and replay. Five isolated Chromium profiles played a round at 390×844 and desktop sizes. No physical iPhone, human playtest, production quota or external penetration test. Production verified with 12 independent API identities plus a spectator, six distinct team words, rejoin, host checks, ballot locks, simultaneous scoring, stale closure and cleanup. Verified lobby creation and closure through GitHub Pages. Interactive actions preempt background synchronization.
 
 10,000 simulated rounds per size. Uniform random self pick including solo when possible, then random complete grouping. Percentages below count ties as no winner.
 

@@ -1,7 +1,7 @@
 import api from './config.mjs'
 import {topics} from './words.mjs'
 const $=q=>document.querySelector(q),main=$('main'),dialog=$('dialog'),invite=location.hash.slice(1).toUpperCase()
-let code=invite||localStorage.pairanoiaRoom||'',key=localStorage['pairanoia-'+code],s,busy=false,offline=false,join=!!invite,reveal=false,partner,groups=[],pending=[],timer,settings={},delta=0
+let code=invite||localStorage.pairanoiaRoom||'',key=localStorage['pairanoia-'+code],s,busy=null,offline=false,join=!!invite,reveal=false,partner,groups=[],pending=[],timer,settings={},delta=0
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const btn=(a,t,c='',disabled=false)=>`<button data-a="${a}" class="${c}" ${disabled?'disabled':''}>${t}</button>`
 const pop=html=>{$('article').innerHTML=html;dialog.showModal()}
@@ -15,18 +15,26 @@ function home(){
 }
 const player=id=>s.players.find(p=>p.id===id),name=id=>esc(player(id)?.name||'—'),names=g=>g.map(name).join(' + ')
 function leave(){
+ busy?.controller.abort();busy=null
  delete localStorage.pairanoiaRoom;code='';s=key=null;join=false;history.replaceState(null,'',location.pathname);dialog.close();home()
 }
 function reset(){partner=undefined;pending=[];groups=[];reveal=false}
 async function send(op,data={}){
  if(!api){home();notice('Multiplayer server pending deployment.');return}
- if(busy){if(op!=='sync')notice('Updating, please try again shortly.');return}
- busy=true
+ if(busy){
+  if(op==='sync')return
+  if(busy.op!=='sync'){notice('Saving your last action…');return}
+  busy.controller.abort()
+ }
+ const task={op,controller:new AbortController()}
+ busy=task
+ const timeout=setTimeout(()=>task.controller.abort(),12000)
  let action=main.querySelector('[data-a="'+op+'"]')
  if(action){action.disabled=true;action.setAttribute('aria-busy','true')}
  try{
-  let res=await fetch(api,{method:'POST',body:JSON.stringify({v:1,key,code,op,rev:s?.rev,...data}),signal:AbortSignal.timeout(9000)})
+  let res=await fetch(api,{method:'POST',body:JSON.stringify({v:1,key,code,op,rev:s?.rev,...data}),signal:task.controller.signal})
   let next=await res.json()
+  if(busy!==task)return
   if(next.closed||next.error==='Session unavailable'){leave();notice('Session closed or expired.');return}
   if(next.error){notice(next.error);if(!s)home();return}
   if(!s||s.phase!==next.phase||s.round!==next.round){reset();dialog.close();scrollTo(0,0)}
@@ -37,8 +45,8 @@ async function send(op,data={}){
   let redraw=offline||!s||next.rev!==s.rev||JSON.stringify(next.players)!==JSON.stringify(s.players)
   s=next;offline=false
   if(redraw)render()
- }catch(e){offline=true;reveal=false;if(s)render();else home();notice('Connection lost. Check your network.')}
- finally{busy=false;if(action){action.disabled=false;action.removeAttribute('aria-busy')}}
+ }catch(e){if(busy!==task)return;offline=true;reveal=false;if(s)render();else home();notice('Connection lost. Check your network.')}
+ finally{clearTimeout(timeout);if(busy===task)busy=null;if(action){action.disabled=false;action.removeAttribute('aria-busy')}}
 }
 function roster(stats=false){
  return s.players.slice().sort((a,b)=>b.wins-a.wins).map(p=>{
@@ -102,8 +110,9 @@ document.addEventListener('click',async e=>{
  switch(op){
  case 'rules':return pop('<h2>How to play</h2><ol><li>Gather 3–20 friends. Each pair secretly shares a word. With odd numbers, one person plays solo.</li><li>Give hints aloud. Never say your word, announce a partnership or plan guesses privately.</li><li>Pick your partner or claim solo. Guess other teams without using anyone twice.</li><li>A wrong pick voids all your guesses. A correct pick exposes every team you match exactly, even if they expose you.</li><li>Both partners must find each other and stay hidden. A surviving solo wins ties. Several surviving pairs split nothing. Winners earn one point each.</li></ol>')
  case 'show':join=true;home();return
- case 'back':code='';join=false;home();return
+ case 'back':if(busy)return;code='';join=false;home();return
  case 'join':case 'create':
+  if(busy)return
   if(!$('#name').value.trim())return notice('Enter your name')
   key=(op==='join'&&localStorage['pairanoia-'+code])||crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')
   return send(op,{name:$('#name').value})
