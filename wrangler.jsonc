@@ -1,0 +1,7 @@
+{
+ "name":"pairanoia","main":"worker.mjs","compatibility_date":"2026-06-01",
+ "durable_objects":{"bindings":[{"name":"ROOM","class_name":"Room"}]},
+ "migrations":[{"tag":"v1","new_sqlite_classes":["Room"]}],
+ "ratelimits":[{"name":"LIMIT","namespace_id":"9361","simple":{"limit":30,"period":60}}],
+ "assets":{"directory":"dist"}
+}
