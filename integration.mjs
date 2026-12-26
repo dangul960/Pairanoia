@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {randomBytes} from 'node:crypto'
 let code,keys=Array.from({length:15},()=>randomBytes(32).toString('hex'))
 async function call(i,op,rev=0,extra={}){
- return (await fetch('http://localhost:8787/api',{method:'POST',body:JSON.stringify({v:1,key:keys[i],name:'p'+i,code,op,rev,...extra})})).json()
+ return (await fetch('http://localhost:8787/api',{method:'POST',body:JSON.stringify({v:2,key:keys[i],name:'p'+i,code,op,rev,...extra})})).json()
 }
 code=(await call(0,'create')).code
 let ids=Array.from({length:12},(_,i)=>i)
@@ -25,7 +25,7 @@ let view=await call(1,'sync')
 assert(!view.votes&&!view.result&&!view.word)
 await Promise.all(ids.slice(1).map(vote))
 let result=await call(0,'sync')
-assert(result.result.tie&&result.players.every(p=>p.wins===0))
+assert(result.players.slice(0,12).every(p=>p.points===2)&&result.players[12].points===0)
 assert((await call(0,'finish',2)).error)
 await call(0,'next',3);await call(0,'start',4,settings);await call(0,'open',5)
 await Promise.all([call(0,'finish',6),call(0,'finish',6)])

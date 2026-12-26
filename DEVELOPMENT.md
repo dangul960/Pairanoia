@@ -6,30 +6,21 @@ Use Node 24 and npm ci. Run npm test, npm run dev, then npm run e2e in another t
 
 ## Architecture
 
-GitHub Pages serves the static client. The Worker also serves a copy from dist. One SQLite Durable Object per random 35-bit room serializes all mutations and writes a private state snapshot. Assignment and discussion start in one commit. Ballots lock individually. Phase revision and API version 1 reject stale clients. Only a completed result publishes votes and teams. Clients generate two UUIDs for a private bearer key kept in local storage. Anyone with access to that browser profile or scripts on the same origin can access it. Use trusted devices and trusted GitHub Pages projects. QR links contain only the code. Room codes grant admission, so share privately.
+GitHub Pages serves the static client. The Worker also serves a copy from dist. One SQLite Durable Object per random 35-bit room serializes all mutations and writes a private state snapshot. Assignment and discussion start in one commit. Ballots lock individually. Phase revision and API version 2 reject stale clients. Only a completed result publishes votes and teams. Clients generate two UUIDs for a private bearer key kept in local storage. Anyone with access to that browser profile or scripts on the same origin can access it. Use trusted devices and trusted GitHub Pages projects. QR links contain only the code. Room codes grant admission, so share privately.
 
 Visible clients poll every three seconds. Away after 15 seconds, host succession after 30, logical expiry after six hours without requests. Alarm cleans storage. Limit creates and joins per IP to 30/minute at the edge. Lobbies hold 20 identities including away players. Host can remove them between rounds. A removed user can rejoin with a fresh identity. Fixed matches use 3, 5 or 10 rounds. Easy favors familiar entries, challenging draws adjacent clusters from manually ordered lists, standard uses all entries. Similarity is approximate. Repetition avoidance is best effort.
 
 Cloudflare Free supports server-side coordination, persistent storage through idle eviction, 100k daily Worker requests, 5M daily rows read, 100k daily rows written and 5 GB storage. 12 active phones generate about 14,400 polls/hour plus actions. Storage writes may consume quota sooner. Check usage before extended sessions. Supabase Free can pause after a week of inactivity. No paid plan needed for expected occasional play.
 [Pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) · [Lifecycle](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/) · [Alternative](https://supabase.com/pricing)
 
-## Verification and balance
+## Team sizes and scoring
 
-Eight automated suites including sizes 3–20 and all 343 three-player and 2,401 four-player ballot patterns per canonical seating, treating missing and abstaining as equivalent and ignoring order within guesses. Local Wrangler integration covers 12 plus a spectator, permissions, concurrency and replay. Five isolated Chromium profiles played a round at 390×844 and desktop sizes. No physical iPhone, human playtest, production quota or external penetration test. Production verified with 12 independent API identities plus a spectator, six distinct team words, rejoin, host checks, ballot locks, simultaneous scoring, stale closure and cleanup. Verified lobby creation and closure through GitHub Pages. Interactive actions preempt background synchronization.
+Each 3 or 4 player round offers an equal-probability hidden draw or a public fixed layout. Random ballots are validated against all feasible layouts so neither errors nor the number of slots leaks the draw. Random custom topics must cover the largest possible draw. Fixed all-solo rounds give away the correct personal pick. Use Random for deduction. With five or more players the usual pairs plus one solo when odd apply.
 
-10,000 simulated rounds per size. Uniform random self pick including solo when possible, then random complete grouping. Percentages below count ties as no winner.
+One delta per player. Wrong, missing or abstaining earns −2. A correct exposed player earns −1. Otherwise score 0 if the partner missed or +2 for mutual recognition or a correct solo. Exposure takes one valid opposing voter below six players, two distinct valid opposing voters from six onward. Count voters independently, including teammates. Only the active roster determines the threshold. Points accumulate over five rounds by default, with ties shared and unlimited play available.
 
-|Players|No winner %|Solo win %|
-|---|---:|---:|
-|3|77.87|14.79|
-|4|89.57|0|
-|5|78.77|15.32|
-|6|91.23|0|
-|7|83.21|11.91|
-|8|93.22|0|
-|9|86.27|9.73|
-|10|94.75|0|
-|11|88.44|8.19|
-|12|95.71|0|
+Version 1 rooms retain the original engine for cached clients. New matches use v2 in new rooms. No cross-version writes. Static client and Worker share layouts.mjs. The hidden draw, votes and scores stay in the Worker until results.
 
-Random self success is 1/N for odd tables and 1/(N−1) for even. A pair needs two correct calls while solo needs one and wins ties. Filling all slots weakly dominates leaving a slot blank for personal win probability, since wrong opposing guesses have no penalty. With 3–4 people a correct self pick determines the entire remaining table. Perfect full ballots then guarantee no winner. Prefer 5+ and test in person before considering an optional small-table variant without exposures. Default rules are unchanged.
+## Verification
+
+Run npm test for the engine including exhaustive small fixed-layout ballots. Run npm run e2e and node small.cjs against npm run dev for integration and browser tests. The seeded simulation samples full independent random partitions for both assignments and ballots, 10,000 rounds per size. It reports counts of individual point outcomes. This is a mathematical model, not human playtesting.

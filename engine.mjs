@@ -1,3 +1,4 @@
+import {layouts,options,remaining,threshold} from './layouts.mjs'
 import {topics} from './words.mjs'
 export function check(ok,msg='Invalid move'){if(!ok)throw Error(msg)}
 export function random(n){
@@ -10,19 +11,17 @@ export function shuffle(a){
  for(let i=b.length-1;i>0;i--){let j=random(i+1);[b[i],b[j]]=[b[j],b[i]]}
  return b
 }
-export function validate(ids,id,{partner,groups}){
- let odd=ids.length%2,used=new Set([id]),singles=0
+export function validate(ids,id,{partner,groups},mode=layouts(ids.length)[0]){
+ let used=new Set([id])
  function take(p){check(ids.includes(p)&&!used.has(p));used.add(p)}
- check(ids.includes(id)&&Array.isArray(groups)&&groups.length<=Math.ceil(ids.length/2)-1)
+ check(ids.includes(id)&&Array.isArray(groups)&&groups.length<ids.length)
  if(partner===null)check(!groups.length)
- else if(partner===id)singles++
- else take(partner)
+ else if(partner!==id)take(partner)
  for(let g of groups){
   check(Array.isArray(g)&&[1,2].includes(g.length))
-  if(g.length===1)singles++
   g.forEach(take)
  }
- check(singles<=odd)
+ if(partner!==null)check(remaining(ids.length,mode,partner===id?1:2,groups).valid)
  return {partner,groups}
 }
 export function score(teams,votes){
@@ -31,9 +30,16 @@ export function score(teams,votes){
   let target=outcomes.find(o=>o!==t&&o.ids.length===g.length&&g.every(i=>o.ids.includes(i)))
   if(target)target.by.push(id)
  }
- let pass=outcomes.filter(t=>!t.by.length&&t.correct.length===t.ids.length)
- let winner=pass.length===1?pass[0]:pass.find(t=>t.ids.length===1)
- return {teams:outcomes,votes,winners:winner?.ids||[],tie:!winner&&pass.length>1}
+ let needed=threshold(teams.reduce((n,t)=>n+t.ids.length,0))
+ let points={}
+ for(let t of outcomes){
+  t.by=[...new Set(t.by)]
+  t.exposed=t.by.length>=needed
+  for(let id of t.ids){
+   points[id]=!t.correct.includes(id)?-2:t.exposed?-1:t.correct.length===t.ids.length?2:0
+  }
+ }
+ return {teams:outcomes,votes,points,needed}
 }
 export const packs={Wild:['Animals','Ocean','Birds','Plants','Small creatures'],Travel:['Cities','Countries','Landscapes','At the airport','Transportation'],Food:['Meals','Kitchen','Breakfast','Fruit','Snacks','Desserts','Drinks','Produce','Bakery','Restaurant']}
 function deal(s,m,ids){
@@ -49,8 +55,16 @@ function deal(s,m,ids){
   words=custom.split(',').map(x=>x.trim().normalize().replace(/ +/g,' ').toLowerCase())
   check(words.every(x=>/^[\p{L}\p{N}][\p{L}\p{N} '-]{0,27}$/u.test(x))&&new Set(words).size===words.length,'Use distinct words of 1–28 characters.')
  }else{check(Object.hasOwn(topics,topic));words=topics[topic]}
- let count=Math.ceil(ids.length/2)
- check(words.length>=count,'Add at least '+count+' distinct words.')
+ let n=ids.length
+ check(m.roster===undefined||m.roster===n,'Player count changed. Review teams and start again.')
+ let mode=m.mode??(n<=4?'Random':layouts(n)[0])
+ let choices=options(n,mode)
+ check(choices.length,'Select a valid team layout.')
+ // Check capacity against every possible layout, never just the hidden draw.
+ let required=Math.max(...choices.map(x=>x.split('+').length))
+ check(words.length>=required,'Add at least '+required+' distinct words.')
+ let sizes=choices[random(choices.length)].split('+').map(Number)
+ let count=sizes.length
  if(difficulty==='Easy')words=words.slice(0,Math.max(count,20))
  let recent=w=>s.recent.includes(w)
  if(difficulty==='Challenging'){
@@ -60,19 +74,20 @@ function deal(s,m,ids){
  }
  let deck=shuffle(words).sort((a,b)=>recent(a)-recent(b))
  let players=shuffle(ids)
- s.teams=Array.from({length:count},(_,i)=>({ids:players.slice(i*2,i*2+2),word:deck[i]}))
+ s.teams=sizes.map((size,i)=>({ids:players.splice(0,size),word:deck[i]}))
+ s.mode=mode
  Object.assign(s,{ids,topic,difficulty,limit,seconds,phase:'Discussion',votes:{},result:null})
 }
-function stats(){return {wins:0,played:0,right:0,hits:0,voided:0,exposed:0,solo:0,soloWins:0,history:[]}}
+function stats(){return {points:0,wins:0,played:0,right:0,hits:0,voided:0,exposed:0,solo:0,soloWins:0,history:[]}}
 function finish(s){
  check(s.phase==='Voting')
  let r=score(s.teams,s.votes)
  for(let t of r.teams){
   s.recent=[t.word,...s.recent].slice(0,24)
   for(let id of t.ids){
-   let p=s.players.find(x=>x.id===id),solo=t.ids.length===1,won=r.winners.includes(id)
-   p.played++;p.wins+=+won;p.solo+=+solo;p.soloWins+=+(solo&&won)
-   p.right+=+t.correct.includes(id);p.exposed+=+(t.by.length>0)
+   let p=s.players.find(x=>x.id===id),solo=t.ids.length===1,won=r.points[id]===2
+   p.points+=r.points[id];p.played++;p.wins+=+won;p.solo+=+solo;p.soloWins+=+(solo&&won)
+   p.right+=+t.correct.includes(id);p.exposed+=+t.exposed
    p.hits+=r.teams.filter(o=>o.by.includes(id)).length
    if(!t.correct.includes(id))p.voided+=s.votes[id]?.groups.length||0
    p.history=[{word:t.word,partner:s.players.find(x=>x.id!==id&&t.ids.includes(x.id))?.name||'Solo'},...p.history].slice(0,5)
@@ -80,7 +95,7 @@ function finish(s){
  }
  s.result=r;s.round++;s.phase='Results'
 }
-export function init(code){return {code,players:[],phase:'Lobby',rev:0,round:0,ids:[],recent:[],votes:{},limit:0}}
+export function init(code){return {version:2,code,players:[],phase:'Lobby',rev:0,round:0,ids:[],recent:[],votes:{},limit:0}}
 export function tick(s,now){
  let alive=s.players.filter(p=>now-p.seen<30000)
  if(alive.length&&!alive.some(p=>p.id===s.host)){s.host=alive[0].id;s.rev++}
@@ -104,7 +119,7 @@ export function act(s,m,now){
   check(m.rev===s.rev,'State changed. Please retry.')
   if(op==='vote'){
    check(s.phase==='Voting'&&!s.votes[p.id])
-   s.votes[p.id]=validate(s.ids,p.id,m)
+   s.votes[p.id]=validate(s.ids,p.id,m,s.mode)
    if(s.ids.every(id=>s.votes[id])){finish(s);s.rev++}
   }else{
    check(p.id===s.host,'Host only')
@@ -127,8 +142,8 @@ export function act(s,m,now){
   }
  }
  let {code,phase,round,topic,host,rev,ids,result,until,difficulty,limit,seconds}=s
- return {code,phase,round,topic,host,rev,ids,result,until,difficulty,limit,seconds,now,me:p.id,
+ return {mode:s.mode,code,phase,round,topic,host,rev,ids,result,until,difficulty,limit,seconds,now,me:p.id,
  word:phase==='Discussion'?s.teams.find(t=>t.ids.includes(p.id))?.word:undefined,
  players:s.players.map(({key,seen,...q})=>({...q,online:now-seen<15000,submitted:!!s.votes[q.id]}))}
 }
-function clearRound(s){Object.assign(s,{phase:'Lobby',teams:[],ids:[],votes:{},result:null,until:0})}
+function clearRound(s){Object.assign(s,{phase:'Lobby',mode:null,teams:[],ids:[],votes:{},result:null,until:0})}

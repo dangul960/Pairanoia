@@ -41,7 +41,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict')
  await click(p,'submit')
  }
  for(let p of pages){
- await p.waitForSelector('.win');assert.match(await p.innerText('.win'),/Solo/)
+ await p.waitForSelector('.win');assert.equal(await p.locator('.win').count(),3);assert.match(await p.innerText('main'),/Solo/)
  assert(await p.evaluate(()=>document.body.scrollWidth<=innerWidth))
  }
  await h.screenshot({path:'/tmp/end.png',fullPage:true});await click(h,'next');await h.waitForSelector('.code')

@@ -1,3 +1,4 @@
+import {layouts} from './layouts.mjs'
 import test from 'node:test'
 import a from 'node:assert/strict'
 import {act,init,score,validate} from './engine.mjs'
@@ -19,7 +20,7 @@ test('all sizes, private views, duplicate names, custom validation',()=>{
  a.throws(()=>d(99,'join',{name:'p0'}))
  a.throws(()=>d(0,'start',{...start,topic:'Custom',custom:'cat,Cat'}))
  a.throws(()=>d(0,'start',{...start,topic:'Custom',custom:'cat'}))
- let v=d(0,'start',start)
+ let v=d(0,'start',{...start,mode:layouts(n)[0]})
  a(!v.teams&&!v.votes&&v.word)
  a.equal(new Set(s.teams.map(t=>t.word)).size,Math.ceil(n/2))
  a.equal(new Set(s.teams.flatMap(t=>t.ids)).size,n)
@@ -33,28 +34,81 @@ test('invalid ballots',()=>{
  }
  validate([0,1,2,3,4],0,{partner:1,groups:[[2],[3,4]]})
 })
-test('exhaustive full/partial/abstained ballots for 3 and 4 by symmetry',()=>{
+test('every fixed layout and hidden draws, custom capacity, duplicate-safe ballots',()=>{
  for(let n of [3,4]){
- let ids=Array.from({length:n},(_,i)=>i),teams=[{ids:[0,1]},{ids:ids.slice(2)}]
- let options=ids.map(id=>[null,...ids.filter(p=>p!==id||n%2)].flatMap(partner=>{
- let rest=ids.filter(x=>x!==id&&x!==partner)
- return (partner===null?[[]]:[[],[rest]]).map(groups=>validate(ids,id,{partner,groups}))
- }))
+ let [s,d]=setup(n)
+ for(let mode of [...layouts(n),'Random']){
+ for(let i=0;i<(mode==='Random'?25:1);i++){
+ let v=d(0,'start',{...start,mode})
+ let draw=s.teams.map(t=>t.ids.length).join('+')
+ a(layouts(n).includes(draw));a.equal(v.mode,mode)
+ if(mode!=='Random')a.equal(draw,mode)
+ a.equal(new Set(s.teams.map(t=>t.word)).size,s.teams.length)
+ a(!v.teams&&!v.result&&!v.votes)
+ d(0,'open')
+ for(let p of s.players){
+ let t=s.teams.find(t=>t.ids.includes(p.id))
+ d(p.key,'vote',{partner:t.ids.find(id=>id!==p.id)||p.id,groups:s.teams.filter(g=>g!==t).map(g=>g.ids)})
+ }
+ a(Object.values(s.result.points).every(x=>x===-1));d(0,'next')
+ }}
+ a.throws(()=>d(0,'start',{...start,topic:'Custom',custom:'A,B',mode:'Random'}))
+ a.throws(()=>d(0,'start',{...start,mode:'2+3'}))
+ }
+ let ids=[0,1,2,3]
+ validate(ids,0,{partner:0,groups:[[1],[2,3]]},'1+2+1')
+ validate(ids,0,{partner:1,groups:[[2],[3]]},'Random')
+ validate(ids,0,{partner:0,groups:[[1],[2],[3]]},'Random')
+ for(let groups of [[[1],[2],[3]],[[1],[1]],[[0,2]],[[1,2],[2]]])
+ a.throws(()=>validate(ids,0,{partner:0,groups},'1+2+1'))
+})
+test('all small layouts and legal partial guesses, scored independently by exhaustive ballot combinations',()=>{
+ for(let n of [3,4])for(let mode of layouts(n)){
+ let ids=Array.from({length:n},(_,i)=>i),pool=ids.slice()
+ let teams=mode.split('+').map(x=>({ids:pool.splice(0,+x)}))
+ let choices=ids.map(id=>{
+  let list=[{partner:null,groups:[]}]
+  for(let partner of ids){
+   let rest=ids.filter(x=>x!==id&&x!==partner)
+   function add(left,groups){
+    if(!left.length){
+     try{list.push(validate(ids,id,{partner,groups},mode))}catch{}
+     return
+    }
+    let [x,...r]=left
+    add(r,groups);add(r,[...groups,[x]])
+    for(let y of r)add(r.filter(z=>z!==y),[...groups,[x,y]])
+   }
+   add(rest,[])
+  }
+  return list
+ })
  let votes={}
  function visit(i){
- if(i<n){for(let v of options[i]){votes[i]=v;visit(i+1)}return}
- let good=ids.map(id=>votes[id].partner===(n===3&&id===2?2:id^1))
- let eligible=teams.map(t=>t.ids.every(id=>good[id])&&!ids.some(x=>!t.ids.includes(x)&&good[x]&&votes[x].groups.length))
- let expected=eligible[1]&&(n===3||!eligible[0])?teams[1].ids:eligible[0]&&!eligible[1]?[0,1]:[]
- a.deepEqual(score(teams,votes).winners,expected)
+  if(i<n){for(let v of choices[i]){votes[i]=v;visit(i+1)}return}
+  const r=score(teams,votes)
+  const ok=ids.map(x=>votes[x].partner===(teams.find(t=>t.ids.includes(x)).ids.find(y=>y!==x)??x))
+  for(let t of teams){
+   let hit=ids.some(j=>ok[j]&&!t.ids.includes(j)&&votes[j].groups.some(g=>g.join()==t.ids.join()))
+   for(let id of t.ids)a.equal(r.points[id],!ok[id]?-2:hit?-1:t.ids.every(x=>ok[x])?2:0)
+  }
  }
  visit(0)
  }
 })
-test('exposure survives elimination, wrong self voids guesses',()=>{
- let ts=[[1,2],[3,4],[5,6]].map(ids=>({ids}))
- let r=score(ts,{1:{partner:2,groups:[[3,4]]},3:{partner:4,groups:[[1,2]]},4:{partner:5,groups:[[1,2]]}})
- a.deepEqual(r.teams.map(t=>t.by),[[3],[1],[]])
+test('two distinct valid voters from six, no stacking or retroactive disqualification',()=>{
+ let teams=[[1,2],[3,4],[5,6]].map(ids=>({ids}))
+ let vote=(partner,...groups)=>({partner,groups})
+ let votes={1:vote(2,[3,4]),2:vote(1,[3,4]),3:vote(4,[1,2]),4:vote(5,[1,2]),5:vote(6)}
+ let r=score(teams,votes)
+ a.deepEqual(r.points,{1:2,2:2,3:-1,4:-2,5:0,6:-2})
+ a.deepEqual(r.teams[0].by,[3])
+ votes[4]=vote(3,[2,1])
+ a.deepEqual(score(teams,votes).points,{1:-1,2:-1,3:-1,4:-1,5:0,6:-2})
+ let solo=[...teams,{ids:[7]}]
+ votes[7]=vote(7);votes[1].groups.push([7])
+ a.equal(score(solo,votes).points[7],2)
+ votes[2].groups.push([7]);a.equal(score(solo,votes).points[7],-1)
 })
 test('rejoin, timed voting, host loss, early close and stale writes',()=>{
  let [s,d]=setup(5)
@@ -71,10 +125,10 @@ test('two rounds, exactly once, reset',()=>{
  for(let i=1;i<=2;i++){
  d(0,'start',start);d(0,'open')
  for(let p of s.players)d(p.key,'vote',{partner:s.teams.find(t=>t.ids.includes(p.id)).ids.find(id=>id!==p.id)||p.id,groups:[]})
- a.equal(s.players.reduce((a,p)=>a+p.wins,0),i)
+ a.equal(s.players.reduce((a,p)=>a+p.points,0),10*i)
  a.throws(()=>d(0,'finish'));d(0,'next')
  }
- d(0,'reset');a.equal(s.round,0);a(s.players.every(p=>!p.wins))
+ d(0,'reset');a.equal(s.round,0);a(s.players.every(p=>!p.points))
 })
 test('expired rooms become unavailable',async()=>{
  const {Room}=await import('./worker.mjs')
