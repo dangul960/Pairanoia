@@ -55,3 +55,21 @@ main.voting{height:100vh;height:100dvh;display:flex;flex-direction:column;paddin
 @media(max-width:365px){.team i{display:none}.picker .grid button{font-size:14px}.voting header{gap:3px}.voting header img{width:44px}}
 @media(max-height:550px){main.voting{display:block;overflow:auto}.board{overflow:visible}.picker .grid{max-height:none}}
 @media(prefers-reduced-motion:reduce){button:active{transform:none}}
+
+dialog>button#dismiss{width:44px;height:44px;margin:-7px -7px 0 6px;padding:0;border:0;background:transparent;color:#d7cae6;font:400 29px/1 system-ui}
+dialog>article:focus{outline:none}
+dialog article h2{line-height:1.25;margin-bottom:20px}
+dialog article p{line-height:1.6}
+.setup{border-block:1px solid #ffffff1c;margin:16px 0 12px;padding:0 3px}
+.setup summary{font-weight:650;list-style:none;padding:14px 0}
+.setup summary::-webkit-details-marker{display:none}
+.setup summary:after{content:"";float:right;width:8px;height:8px;border:solid #ceb0ff;border-width:0 2px 2px 0;transform:rotate(45deg);margin:-27px 8px 0 0}
+.setup[open] summary:after{transform:rotate(225deg)}
+.setup summary small{display:block;font-weight:400;margin:3px 26px 0 0}
+.setup[open] summary small{display:none}
+.setup[open] summary:after{margin-top:9px}
+.setup[open]{padding-bottom:14px}
+.setup>small{display:block;margin:-6px 0 14px}
+.players{margin:22px 0 8px}
+.players h3{margin:0;flex:none}
+.players small{text-align:right;font-size:12px}
