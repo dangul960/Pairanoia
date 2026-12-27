@@ -31,52 +31,62 @@ function setupDemo(video){
   seek.value=video.currentTime
   clock.textContent=time(video.currentTime)+' / 0:53'
  }
- // Load on demand. A local blob also supports seeking on hosts without byte ranges.
- let url,loading,closed=false
- const controller=new AbortController()
- async function loadClip(){
-  const source=[...video.querySelectorAll('source')].find(s=>video.canPlayType(s.type))||video.querySelector('source')
-  play.disabled=replay.disabled=true
-  try{
-   const response=await fetch(source.src,{signal:controller.signal})
-   if(!response.ok)throw Error()
-   const data=await response.blob()
-   if(closed)return
-   url=URL.createObjectURL(data.slice(0,data.size,source.type))
-   video.src=url
-   video.load()
-  }catch{
-   if(!closed)video.load()
-  }finally{replay.disabled=false;sync()}
+ let closed=false
+ function start(){
+  video.play().catch(error=>{
+   if(!closed&&error.name!=='AbortError')video.controls=true
+  })
  }
- const prepare=()=>loading??=loadClip()
- const toggle=async()=>{
+ const toggle=()=>{
   if(!video.paused){video.pause();return}
-  await prepare()
-  if(closed)return
-  if(video.ended||video.currentTime>=52.95)video.currentTime=0
-  video.play().catch(()=>{if(!closed)video.controls=true})
+  if(video.ended)video.currentTime=0
+  start()
  }
- replay.onclick=async()=>{
-  await prepare()
-  if(closed)return
+ replay.onclick=()=>{
   video.currentTime=0
-  video.play().catch(()=>{if(!closed)video.controls=true})
+  start()
  }
  video.onclick=play.onclick=toggle
  sync()
  for(const event of ['timeupdate','play','pause','ended','seeked'])video.addEventListener(event,sync)
+ // Only fall back to a full local copy if the host cannot seek.
+ let localURL,copy,target
+ const controller=new AbortController()
  seek.oninput=async()=>{
-  const t=Number(seek.value)
-  await prepare()
-  if(closed)return
-  if(video.readyState)video.currentTime=t
-  else video.addEventListener('loadedmetadata',()=>{video.currentTime=t},{once:true})
+  target=Number(seek.value)
+  if(!video.readyState){
+   video.currentTime=target
+   return
+  }
+  if(localURL||(video.seekable.length&&video.seekable.end(0)>0)){
+   video.currentTime=target
+   return
+  }
+  if(copy)return
+  try{
+   copy=fetch(video.currentSrc,{signal:controller.signal})
+   const response=await copy
+   if(!response.ok)throw Error()
+   const blob=await response.blob()
+   if(closed)return
+   const resume=!video.paused
+   localURL=URL.createObjectURL(blob)
+   video.src=localURL
+   video.currentTime=target
+   if(resume)start()
+  }catch{
+   copy=null
+   if(!closed)video.currentTime=target
+  }
  }
  video.onerror=()=>{if(!closed){$('#demoBar').hidden=true;video.controls=true}}
  dialog.addEventListener('close',()=>{
-  closed=true;controller.abort();video.pause()
-  if(url)URL.revokeObjectURL(url)
+  closed=true
+  controller.abort()
+  if(localURL)URL.revokeObjectURL(localURL)
+  video.pause()
+  video.replaceChildren()
+  video.load()
  },{once:true})
 }
 const pop=html=>{
@@ -358,7 +368,10 @@ document.addEventListener('click',async e=>{
  switch(op){
  case 'rules':return pop(`<h2>How to play</h2>
  <div class="demoPlayer">
- <video id="demo" aria-label="A five-player example round with on-screen instructions" playsinline muted preload="none" poster="round-preview.jpg?v=cast10" width="800" height="940">
+ <video id="demo" aria-label="A five-player example round with on-screen instructions" playsinline muted preload="auto" poster="round-preview.jpg?v=cast10" width="800" height="940">
+ ${location.hostname==='pairanoia.dguller24.workers.dev' ? `
+ <source src="https://dangul960.github.io/Pairanoia/round-demo.mp4?v=cast10" type="video/mp4">
+ <source src="https://dangul960.github.io/Pairanoia/round-demo.webm?v=cast10" type="video/webm">` : ''}
  <source src="round-demo.mp4?v=cast10" type="video/mp4">
  <source src="round-demo.webm?v=cast10" type="video/webm">
  </video>
