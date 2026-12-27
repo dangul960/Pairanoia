@@ -5,6 +5,55 @@ const $=q=>document.querySelector(q),main=$('main'),dialog=$('dialog'),invite=lo
 let code=invite||localStorage.pairanoiaRoom||'',key=localStorage['pairanoia-'+code],s,busy=null,offline=false,join=!!invite,reveal=false,partner,groups=[],pending=[],timer,settings={},delta=0
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const btn=(a,t,c='',disabled=false)=>`<button data-a="${a}" class="${c}" ${disabled?'disabled':''}>${t}</button>`
+function setupDemo(video){
+ const play=$('#demoPlay'),seek=$('#demoSeek'),clock=$('#demoTime')
+ const time=n=>'0:'+String(Math.floor(n)).padStart(2,'0')
+ function sync(){
+  play.textContent=video.ended?'Replay':video.paused?'Play':'Pause'
+  seek.value=video.currentTime
+  clock.textContent=time(video.currentTime)+' / 0:40'
+ }
+ // Load on demand. A local blob also supports seeking on hosts without byte ranges.
+ let url,loading,closed=false
+ const controller=new AbortController()
+ async function loadClip(){
+  const source=[...video.querySelectorAll('source')].find(s=>video.canPlayType(s.type))||video.querySelector('source')
+  play.disabled=true;play.textContent='…'
+  try{
+   const response=await fetch(source.src,{signal:controller.signal})
+   if(!response.ok)throw Error()
+   const data=await response.blob()
+   if(closed)return
+   url=URL.createObjectURL(data.slice(0,data.size,source.type))
+   video.src=url
+   video.load()
+  }catch{
+   if(!closed)video.load()
+  }finally{play.disabled=false;sync()}
+ }
+ const prepare=()=>loading??=loadClip()
+ const toggle=async()=>{
+  if(!video.paused){video.pause();return}
+  await prepare()
+  if(closed)return
+  if(video.ended||video.currentTime>=39.95)video.currentTime=0
+  video.play().catch(()=>{if(!closed)video.controls=true})
+ }
+ video.onclick=play.onclick=toggle
+ for(const event of ['timeupdate','play','pause','ended','seeked'])video.addEventListener(event,sync)
+ seek.oninput=async()=>{
+  const t=Number(seek.value)
+  await prepare()
+  if(closed)return
+  if(video.readyState)video.currentTime=t
+  else video.addEventListener('loadedmetadata',()=>{video.currentTime=t},{once:true})
+ }
+ video.onerror=()=>{if(!closed){$('#demoBar').hidden=true;video.controls=true}}
+ dialog.addEventListener('close',()=>{
+  closed=true;controller.abort();video.pause()
+  if(url)URL.revokeObjectURL(url)
+ },{once:true})
+}
 const pop=html=>{
  const content=$('article')
  content.innerHTML=html
@@ -12,6 +61,7 @@ const pop=html=>{
  content.autofocus=true
  dialog.setAttribute('aria-label',content.querySelector('h2').textContent)
  dialog.showModal()
+ if($('#demo'))setupDemo($('#demo'))
  content.focus({preventScroll:true})
  dialog.scrollTop=0
 }
@@ -282,6 +332,13 @@ document.addEventListener('click',async e=>{
  let [op,id]=a.split(':')
  switch(op){
  case 'rules':return pop(`<h2>How to play</h2>
+ <div class="demoPlayer">
+ <video id="demo" aria-label="A five-player example round with on-screen instructions" playsinline muted preload="none" poster="round-preview.jpg" width="800" height="940">
+ <source src="round-demo.mp4" type="video/mp4">
+ <source src="round-demo.webm" type="video/webm">
+ </video>
+ <div id="demoBar"><button id="demoPlay" type="button" aria-controls="demo">Play</button><input type="range" id="demoSeek" min="0" max="40" value="0" step="0.1" aria-label="Demo playback position in seconds"><small id="demoTime">0:00 / 0:40</small></div>
+ </div>
  <p><b>1. Find your word.</b> Everyone sees the same 16 choices from a pool of 24. Tap to see your secret word. One person may share it with you.</p>
  <p><b>2. Give a hint out loud.</b> Help your partner recognize you without giving away your word or naming your team.</p>
  <p><b>3. Vote privately.</b> Pick your partner or claim solo. Group everyone else into pairs or solos and give each group a different word from the board. Use every player once. Everyone still playing must vote.</p>
