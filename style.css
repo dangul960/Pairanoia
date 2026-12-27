@@ -132,3 +132,22 @@ button.flip{display:block;text-align:left;margin:10px 0;padding:15px 18px;overfl
 #demoTime{font-size:12px;font-variant-numeric:tabular-nums;color:#e8dcff}
 
 button,summary{-webkit-tap-highlight-color:transparent}
+
+.extras{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:6px}
+.extras button.ghost{width:auto;font-size:13px;font-weight:500;color:#c5b3d8;padding:4px;margin:0;min-height:40px}
+.topicList{max-height:38dvh;overflow:auto;overscroll-behavior:contain;margin-bottom:12px;text-align:left}
+.topicList label:not([hidden]){display:flex;align-items:center;gap:14px;min-height:46px;border-bottom:1px solid #ffffff13;margin:0;color:#f3eaff;cursor:pointer}
+.topicList input{width:21px;height:21px;min-height:0;margin:0;accent-color:#cfafff}
+.awards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:20px}
+.award{display:grid;align-content:start;gap:5px;background:#ffffff09;border:1px solid #ffffff12;border-radius:17px;padding:14px;overflow-wrap:anywhere}
+.award b{font-size:13px;color:#d6b9ff}.award small{font-size:12px}
+.tvUrl{overflow-wrap:anywhere;color:#e7cbff;user-select:all}
+main.tv{max-width:1320px;text-align:center}
+.tv header b{margin-right:auto}.tv header button{width:auto}
+.tv .tiles>*{min-height:11vh;font-size:clamp(12px,2.1vw,32px);padding:6px;background:#332344}
+.tv h2{font-size:clamp(28px,4vw,58px)}
+.tvScores{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 24px;color:#d9c9f4;font-size:clamp(16px,1.6vw,26px);margin-top:20px}
+.tvTeams{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;font-size:clamp(16px,1.6vw,26px)}
+.tvTeams .card{margin:0}.tvTeams b{color:#a9f4d6}
+.card.center .row button{min-width:0;padding-inline:4px;font-size:14px}
+.topicList label[hidden]{display:none!important}

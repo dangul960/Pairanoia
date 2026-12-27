@@ -1,6 +1,6 @@
 import {act as legacyAct} from './legacy.mjs'
 import {act as v2} from './engine.mjs'
-import {init,act,random} from './rounds.mjs'
+import {init,act,random,watch} from './rounds.mjs'
 const cors={'Access-Control-Allow-Origin':'https://dangul960.github.io','Cache-Control':'no-store','Access-Control-Allow-Headers':'content-type','Access-Control-Allow-Methods':'POST, OPTIONS'}
 const reply=data=>Response.json(data,{headers:cors})
 export default {async fetch(req,env){
@@ -33,6 +33,7 @@ export class Room {
   }
   if(!s)return reply({error:m.op==='join'?'Room unavailable':'Session unavailable'})
   if((s.version||1)!==m.v)return reply({error:m.v===1?'Refresh to update Pairanoia':'Older room. Start a new lobby for the new rules.'})
+  if(m.op==='watch'&&s.version===3)return reply(watch(s,now))
   let data
   try{data=(m.v===1?legacyAct:m.v===2?v2:act)(s,m,now)}catch(e){return reply({error:e.message})}
   if(s.closed){await this.db.deleteAll();return reply({closed:true})}

@@ -1,5 +1,5 @@
 import {layouts,options,remaining} from './layouts.mjs'
-import {topics} from './deck.mjs'
+import {topics,packs} from './deck.mjs'
 export function check(ok,msg='Invalid move'){if(!ok)throw Error(msg)}
 export function random(n){
  let x
@@ -40,7 +40,7 @@ export function score(teams,votes,needed=2){
  }
  return {teams:outcomes,votes,points,needed}
 }
-export const packs={Wild:['Animals','Ocean','Birds','Plants','Small creatures'],Travel:['Cities','Countries','Landscapes','At the airport','Transportation'],Food:['Meals','Kitchen','Breakfast','Fruit','Snacks','Desserts','Drinks','Produce','Bakery','Restaurant']}
+export {packs}
 function deal(s,m,ids){
  let {topic,custom,seconds,limit}=m
  check(typeof topic==="string")
@@ -54,6 +54,11 @@ function deal(s,m,ids){
  check(limit||multiplier===1,'A final multiplier needs a fixed match.')
  check(!s.round||multiplier===locked,'Final round settings are locked until reset.')
  let pool=topic==='Random'?Object.keys(topics):Object.hasOwn(packs,topic)?packs[topic]:null
+ const excluded=m.excluded??[]
+ check(Array.isArray(excluded)&&excluded.length<=Object.keys(topics).length&&excluded.every(t=>Object.hasOwn(topics,t)),'Invalid exclusions.')
+ if(pool)pool=pool.filter(t=>!excluded.includes(t))
+ check(!pool||pool.length,'No topics available. Adjust exclusions.')
+ check(pool||!excluded.includes(topic),'This topic is excluded.')
  if(pool)topic=shuffle(pool).find(k=>k!==s.topic)||pool[0]
  let words
  if(topic==='Custom'){
@@ -72,6 +77,8 @@ function deal(s,m,ids){
  const deck=shuffle(s.board).sort((a,b)=>Number(s.recent.includes(a))-Number(s.recent.includes(b)))
  let players=shuffle(ids)
  s.teams=sizes.map((size,i)=>({ids:players.splice(0,size),word:deck[i]}))
+ s.settings={mode,topic:m.topic,seconds,limit,multiplier,needed,excluded,...(m.topic==='Custom'?{custom}: {})}
+ s.canReroll=!!m.guard&&m.topic!=='Custom'&&(pool??Object.keys(topics).filter(t=>!excluded.includes(t))).length>1
  s.mode=mode;s.dealId=crypto.randomUUID()
  Object.assign(s,{multiplier,boost:multiplier===1.5,ids,topic,needed,limit,seconds,phase:'Discussion',votes:{},result:null})
 }
@@ -113,6 +120,28 @@ function complete(s){
  else return
  s.rev++
 }
+// The display has no seat, cannot advance the room and never receives private votes.
+export function watch(s,now){
+ const {phase,round,limit,topic,until,board,code}=s
+ const players=s.players.filter(p=>!p.left).map(p=>({name:p.name,points:p.points,played:p.played}))
+ const active=s.players.filter(p=>s.ids.includes(p.id)&&(!p.left||s.votes[p.id]))
+ const teams=phase==='Results'?s.result.teams.map(t=>({word:t.word,exposed:t.exposed,
+  members:t.ids.map(id=>({name:s.players.find(p=>p.id===id).name,score:s.result.points[id]}))})):undefined
+ return {phase,round,limit,code,players,teams,now,until,topic:phase==='Lobby'?null:topic,board:phase==='Lobby'?null:board,
+  total:active.length,voted:active.filter(p=>s.votes[p.id]).length}
+}
+function reroll(s,now){
+ check(s.phase==='Discussion'&&s.canReroll,'A card is already open or the topic is locked.')
+ const {topic,excluded}=s.settings
+ const pool=(packs[topic]??Object.keys(topics)).filter(t=>t!==s.topic&&!excluded.includes(t))
+ check(pool.length,'No other topics available.')
+ s.topic=pool[random(pool.length)]
+ s.board=shuffle(topics[s.topic]).slice(0,16)
+ const deck=shuffle(s.board).sort((a,b)=>Number(s.recent.includes(a))-Number(s.recent.includes(b)))
+ s.teams.forEach((team,i)=>team.word=deck[i])
+ s.dealId=crypto.randomUUID()
+ s.until=s.seconds?now+s.seconds*1000:0
+}
 export function act(s,m,now){
  let p=s.players.find(x=>x.key===m.key),op=m.op
  if(op==='join'&&!p){
@@ -128,7 +157,10 @@ export function act(s,m,now){
  p.seen=now;p.left=false
  tick(s,now)
  let active=['Discussion','Voting'].includes(s.phase)
- if(!['sync','join'].includes(op)){
+ if(op==='reveal'){
+  check(active&&s.ids.includes(p.id)&&s.dealId===m.dealId,'Round changed. Tap again.')
+  if(s.canReroll){s.canReroll=false;s.rev++}
+ }else if(!['sync','join'].includes(op)){
   // A host handoff or another player leaving must not discard a ballot.
   // A deal ID cannot be reused after a cancellation, rematch or new round.
   if(op==='vote'&&m.dealId!==undefined){
@@ -152,11 +184,25 @@ export function act(s,m,now){
      let ids=s.players.filter(q=>!q.left).map(q=>q.id)
      check(ids.length>=3,'Need three players')
      deal(s,m,ids);s.until=s.seconds?now+s.seconds*1000:0;break
+    case 'reroll':reroll(s,now);break
+    case 'rematch':{
+     check(s.phase==='Results'&&s.limit&&s.round===s.limit&&s.settings,'Return to the lobby first.')
+     const ids=s.players.filter(q=>!q.left).map(q=>q.id)
+     check(ids.length>=3,'Need at least three players.')
+     const opts={...s.settings}
+     if(!options(ids.length,opts.mode).length)opts.mode=ids.length<=4?'Random':layouts(ids.length)[0]
+     const fresh={...s,round:0}
+     deal(fresh,{...opts,guard:m.guard},ids)
+     Object.assign(s,fresh)
+     s.players.forEach(q=>Object.assign(q,stats()))
+     s.until=s.seconds?now+s.seconds*1000:0
+     break
+    }
     case 'open':check(s.phase==='Discussion');s.phase='Voting';s.until=0;complete(s);break
     
     case 'cancel':check(active);clearRound(s);break
     case 'next':check(s.phase==='Results'&&(!s.limit||s.round<s.limit));clearRound(s);break
-    case 'reset':check(!active);clearRound(s);s.round=0;s.limit=0;s.boost=false;s.multiplier=1;s.players.forEach(q=>Object.assign(q,stats()));break
+    case 'reset':check(!active);s.settings=null;clearRound(s);s.round=0;s.limit=0;s.boost=false;s.multiplier=1;s.players.forEach(q=>Object.assign(q,stats()));break
     case 'remove':check(!active&&s.phase==='Lobby'&&m.id!==p.id&&s.players.some(q=>q.id===m.id));s.players=s.players.filter(q=>q.id!==m.id);break
     case 'close':s.closed=true;break
     default:check(false)
@@ -164,9 +210,11 @@ export function act(s,m,now){
    s.rev++
   }
  }
+ const hasCard=s.ids.includes(p.id)&&['Discussion','Voting'].includes(s.phase)
+ if(hasCard&&s.canReroll&&(!m.guard||s.phase==='Voting')){s.canReroll=false;s.rev++}
  let {code,phase,round,topic,host,rev,ids,result,until,needed,limit,seconds}=s
- return {multiplier:s.multiplier??(s.boost?1.5:1),board:s.board,boost:!!s.boost,dealId:s.dealId,mode:s.mode,code,phase,round,topic,host,rev,ids,result,until,needed,limit,seconds,now,me:p.id,
- word:['Discussion','Voting'].includes(phase)?s.teams.find(t=>t.ids.includes(p.id))?.word:undefined,
+ return {canReroll:phase==='Discussion'&&!!s.canReroll,settings:s.host===p.id?s.settings:undefined,multiplier:s.multiplier??(s.boost?1.5:1),board:s.board,boost:!!s.boost,dealId:s.dealId,mode:s.mode,code,phase,round,topic,host,rev,ids,result,until,needed,limit,seconds,now,me:p.id,
+ word:hasCard&&!s.canReroll?s.teams.find(t=>t.ids.includes(p.id))?.word:undefined,
  players:s.players.map(({key,seen,...q})=>({...q,online:!q.left&&now-seen<15000,submitted:!!s.votes[q.id]}))}
 }
 function clearRound(s){Object.assign(s,{phase:'Lobby',dealId:null,board:null,mode:null,teams:[],ids:[],votes:{},result:null,until:0})}

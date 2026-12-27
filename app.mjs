@@ -1,6 +1,6 @@
 import {layouts,remaining} from './layouts.mjs'
 import api from './config.mjs'
-import {topics} from './deck.mjs'
+import {topics,packs} from './deck.mjs?v=100'
 const $=q=>document.querySelector(q),main=$('main'),dialog=$('dialog'),invite=location.hash.slice(1).toUpperCase()
 let code=invite||localStorage.pairanoiaRoom||'',key=localStorage['pairanoia-'+code],s,busy=null,offline=false,join=!!invite,reveal=false,partner,groups=[],pending=[],timer,settings={},delta=0
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
@@ -109,12 +109,77 @@ dialog.addEventListener('click',e=>{
 })
 $('#dismiss').onclick=()=>dialog.close()
 function notice(t){clearTimeout(timer);$('output').textContent=t;timer=setTimeout(()=>$('output').textContent='',3800)}
+const topicList=Object.keys(topics).sort()
+const excluded=()=>settings.excluded||[]
+function filters(){
+ pop('<h2>Topics</h2><p>Unchecked topics stay out of draws, packs and rerolls.</p><input id="findTopic" type="search" placeholder="Find a topic" aria-label="Find a topic"><div class="row">'+btn('allTopics','Include all','ghost')+btn('noTopics','Clear all','ghost')+'</div><div class="topicList">'+topicList.map(t=>'<label><input type="checkbox" value="'+esc(t)+'" '+(excluded().includes(t)?'':'checked')+'>'+esc(t)+'</label>').join('')+'</div>'+btn('applyTopics','Apply topics','primary'))
+ $('#findTopic').oninput=e=>document.querySelectorAll('.topicList label').forEach(l=>l.hidden=!l.textContent.toLowerCase().includes(e.target.value.trim().toLowerCase()))
+}
+function awards(){
+ const pool=s.players.filter(p=>p.played&&!guest(p))
+ const items=[['Best Detective','teams exposed',p=>p.hits],['Best Disguise','hidden wins in a pair',p=>p.wins-p.soloWins],['Most Exposed','rounds exposed',p=>p.exposed],['Lone Wolf','solo wins',p=>p.soloWins]]
+ const rows=items.map(([label,unit,get])=>{
+  const max=Math.max(0,...pool.map(get))
+  if(!max)return ''
+  return '<div class="award"><b>'+label+'</b><strong>'+names(pool.filter(p=>get(p)===max).map(p=>p.id))+'</strong><small>'+unit+' · '+max+'</small></div>'
+ }).join('')
+ return rows?'<h3>Match awards</h3><div class="awards">'+rows+'</div>':''
+}
+const fullButton=()=>document.fullscreenEnabled?btn('full',document.fullscreenElement?'Exit full screen':'Full screen','ghost'):''
+document.addEventListener('fullscreenchange',()=>document.querySelectorAll('[data-a=full]').forEach(b=>b.textContent=document.fullscreenElement?'Exit full screen':'Full screen'))
+let installPrompt
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e})
+const installButton=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone?'':btn('install','Add to Home Screen','ghost')
+const displayURL=()=>location.origin+location.pathname+'?tv='+code
+async function shareText(text,title='Pairanoia'){
+ if(navigator.share){
+  try{await navigator.share({title,...(text.startsWith('https://')?{url:text}:{text})});return}
+  catch(e){if(e.name==='AbortError')return}
+ }
+ try{await navigator.clipboard.writeText(text);notice('Copied')}catch{prompt('Copy',text)}
+}
+function displaySetup(){
+ pop('<h2>Table display</h2><p>Open this link on a shared screen for the board, voting progress and results. No seat required.</p><p class="tvUrl">'+esc(displayURL())+'</p>'+btn('sendTV',navigator.share?'Share display link':'Copy display link','primary')+btn('openTV','Open on this device','ghost'))
+}
+const tv=new URLSearchParams(location.search).get('tv')?.trim().toUpperCase()
+function startTV(){
+ main.className='tv'
+ main.innerHTML='<header><b>Pairanoia · Table display</b>'+fullButton()+btn('exitTV','Exit','ghost')+'</header><section id="broadcast">Connecting…</section>'
+ let last='',until=0,offset=0
+ const watchKey=crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')
+ async function poll(){
+  if(document.hidden){setTimeout(poll,3000);return}
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000)
+  try{
+   const r=await fetch(api,{method:'POST',body:JSON.stringify({op:'watch',code:tv,v:3,key:watchKey}),signal:controller.signal})
+   const {now,...view}=await r.json()
+   if(view.error){$('#broadcast').textContent='Display unavailable. Check the lobby code or ask the host for a new link.';return}
+   offset=now-Date.now();until=view.until
+   const fingerprint=JSON.stringify(view)
+   if(last!==fingerprint){
+    const {phase,topic,board,players,round,limit,teams,voted,total}=view
+    const sorted=players.slice().sort((a,b)=>b.points-a.points)
+    const header=phase==='Lobby'?'Join the game':phase==='Results'?(round===limit?'Match complete':'Round '+round+' results'):esc(topic)
+    const grid=board&&phase!=='Results'?'<div class="tiles">'+board.map(w=>'<span>'+esc(w)+'</span>').join('')+'</div>':''
+    const results=teams?'<div class="tvTeams">'+teams.map(t=>'<div class="card"><b>'+esc(t.word)+'</b> · '+(t.exposed?'Exposed':'Hidden')+t.members.map(m=>'<div>'+esc(m.name)+' · '+signed(m.score)+'</div>').join('')+'</div>').join('')+'</div>':''
+    $('#broadcast').innerHTML='<div class="eyebrow">'+esc(tv)+' · '+phase+(phase==='Voting'?' · '+voted+' / '+total+' voted':'')+' <b id="tvTimer"></b></div><h2>'+header+'</h2>'+grid+results+(phase==='Lobby'?'<canvas></canvas>':'')+'<div class="tvScores">'+sorted.map(q=>'<span>'+esc(q.name)+' · '+q.points+(limit&&q.played<round?' (guest)':'')+'</span>').join('')+'</div>'
+    if(phase==='Lobby')window.qr.toCanvas($('#broadcast canvas'),location.origin+location.pathname+'#'+tv,{width:200})
+    last=fingerprint
+   }
+  }catch{last='';$('#broadcast').textContent='Reconnecting…'}
+  finally{clearTimeout(timeout)}
+  setTimeout(poll,3000)
+ }
+ setInterval(()=>{if(until&&$('#tvTimer'))$('#tvTimer').textContent=Math.max(0,Math.ceil((until-Date.now()-offset)/1000))+'s'},300)
+ poll()
+}
+
 function home(){
  main.className='';lastScreen=''
  main.innerHTML=`<div class="home enter"><img class="logo" src="eyes.svg" alt=""><h1>Pairanoia</h1><p>Find your partner. Trust no one.</p>
  <label>Display name<input id="name" maxlength="18" placeholder="Your name" autocomplete="nickname" value="${esc(localStorage.pairanoiaName)}"></label>
  ${join?`<label>Lobby code<input id="code" maxlength="7" placeholder="7 characters" autocapitalize="characters" value="${esc(code)}"></label>${btn('join','Join Lobby','primary')+btn('back','Back')}`:btn('create','Create Lobby','primary')+btn('show','Join Lobby')}
- ${btn('rules','How to play','ghost')}</div>`
+ ${btn('rules','How to play','ghost')}<div class="extras">${installButton()}${fullButton()}</div></div>`
 }
 const player=id=>s.players.find(p=>p.id===id),name=id=>esc(player(id)?.name||'—'),names=g=>g.map(name).join(' + ')
 let words=[],pickWord='',solo=false
@@ -157,7 +222,7 @@ async function send(op,data={}){
  let action=main.querySelector('[data-a="'+op+'"]')
  if(action){action.disabled=true;action.setAttribute('aria-busy','true')}
  try{
-  let res=await fetch(api,{method:'POST',body:JSON.stringify({v:3,key,code,op,rev:s?.rev,dealId:s?.dealId,...data}),signal:task.controller.signal})
+  let res=await fetch(api,{method:'POST',body:JSON.stringify({v:3,key,code,op,guard:true,rev:s?.rev,dealId:s?.dealId,...data}),signal:task.controller.signal})
   let next=await res.json()
   if(busy!==task)return
   if(op==='join'&&next.error)sessionStorage.removeItem('joining-'+code)
@@ -183,6 +248,11 @@ async function send(op,data={}){
     if(next.phase==='Results')navigator.vibrate(finale?[15,55,15,55,20]:[12,45,12])
    }catch{}
   }
+  if(transition&&s?.phase==='Voting'&&next.phase==='Results')notice('Voting complete · Results are in')
+  if(next.settings&&(!s||next.host!==s.host||op==='start'||op==='rematch')){
+   const cfg=next.settings
+   settings={...cfg,limit:cfg.limit||'Unlimited',seconds:cfg.seconds||'Off'}
+  }
   if(transition){lastScreen='';reset();dialog.close();scrollTo(0,0)}
   code=next.code;localStorage.pairanoiaRoom=code;localStorage['pairanoia-'+code]=key
   if(op==='join')sessionStorage.removeItem('joining-'+code)
@@ -192,7 +262,8 @@ async function send(op,data={}){
   let redraw=offline||transition||next.rev!==s.rev||JSON.stringify(next.players)!==JSON.stringify(s.players)
   s=next;offline=false
   if(transition||player(s.me)?.submitted)restoreDraft()
-  if(redraw)render()
+  if(op==='reveal'&&s.word&&!document.hidden&&s.phase==='Discussion')reveal=true
+  if(redraw||op==='reveal')render(op==='reveal'?'reveal':'')
  }catch(e){if(busy!==task)return;offline=true;reveal=false;if(s)render();else if(op==='sync'){main.innerHTML='<p>Reconnecting…</p>'+btn('disconnect','Return home')}else home();notice('Connection lost. Check your network.')}
  finally{clearTimeout(timeout);if(busy===task)busy=null;if(action){action.disabled=false;action.removeAttribute('aria-busy')}}
 }
@@ -236,10 +307,11 @@ function lobby(host){
  let modes=count===3||count===4?['Random',...layouts(count)]:[]
  let preset=modes.includes(settings.mode)?settings.mode:'Random'
  let end=s.limit&&s.round>=s.limit
- return `<div class="card center"><div class="eyebrow">Lobby code</div><div class="code">${code}</div><div class="row">${btn('copy','Copy invite')+btn('qr','QR code')}</div></div>
+ return `<div class="card center"><div class="eyebrow">Lobby code</div><div class="code">${code}</div><div class="row">${btn('copy','Copy invite')+btn('qr','QR code')+(navigator.share?btn('invite','Share'):'')}</div></div>
  ${race()}
  ${host?end?btn('reset','New match','primary'):`<details class="setup" ${$('.setup')?.open?'open':''}><summary>Game settings<small id="summaryText">${esc(summaryText())}</small></summary>${modes.length?select('mode','Team sizes · '+count+' players',modes,preset)+'<small>Random keeps team sizes secret.</small>':''}
- ${select('topic','Topic',['Random','Custom','Wild','Food','Travel',...Object.keys(topics).sort()],settings.topic)}
+ ${select('topic','Topic',['Random','Custom',...Object.keys(packs).filter(k=>packs[k].some(t=>!excluded().includes(t))),...topicList.filter(t=>!excluded().includes(t))],settings.topic)}
+ ${btn('filters','Included topics · '+(topicList.length-excluded().length)+' / '+topicList.length,'ghost')}
  <label id="customLabel" ${settings.topic==='Custom'?'':'style="display:none"'}>24 distinct words separated by commas<textarea id="custom" maxlength="1500">${esc(settings.custom)}</textarea></label>
  ${s.round?'<p>Exposure · '+exposure(s.needed)+'</p>':`<fieldset class="exposure"><legend>Expose a team with</legend><div class="row">${[1,2].map(n=>`<label><input type="radio" name="needed" value="${n}" ${+(settings.needed||2)===n?'checked':''}><span>${exposure(n)}</span></label>`).join('')}</div></fieldset>`}
  ${count===3?'<small>With three players, only one outsider can expose a pair. Choose “1 valid vote” to allow it.</small>':''}
@@ -287,7 +359,7 @@ function ballot(){
  <div class="actions">${first?(canSolo?btn('pick:'+s.me,'I have no partner','primary'):''):btn('submit','Submit vote','primary',!done||offline)}</div>
  </section>`
 }
-const signed=x=>x>0?'+'+x:String(x)
+const signed=x=>x>=0?'+'+x:String(x)
 function results(host){
  let r=s.result,end=s.limit&&s.round>=s.limit
  let entrants=s.players.filter(p=>p.played&&!guest(p)),top=Math.max(...entrants.map(p=>p.points))
@@ -308,7 +380,7 @@ function results(host){
   }).join('')
   return `<button data-a="flip:${i}" aria-pressed="${back}" class="card reveal flip ${t.exposed?'caught':'win'}"><span class="line eyebrow">${esc(t.word)}${t.ids.length===1?' · Solo':''}<span aria-hidden="true">↻</span></span>${back?guesses:front}</button>`
  }).join('')+
- '<h3>Leaderboard</h3>'+roster(true)+btn('share','Share scores')+(host?btn(end?'reset':'next',end?'New match':'Back to lobby','primary'):'')
+ '<h3>Leaderboard</h3>'+roster(true)+(end?awards():'')+btn('share','Share scores')+(host?(end?(s.settings?btn('rematch','Rematch','primary',s.players.filter(q=>!q.left).length<3):'')+btn('reset','Change settings','ghost'):btn('next','Back to lobby','primary')):'')
 }
 let lastScreen='',lastWord=false
 function render(action=''){
@@ -325,10 +397,12 @@ function render(action=''){
  ${!playing?'<p>You’ll play next round.</p>':s.phase==='Discussion'?`
  <button class="secret" data-a="reveal">${reveal?'<small>Your word</small><strong>'+esc(s.word)+'</strong><small>Tap to hide</small>':'<img src="eyes.svg" alt=""><small>Tap to reveal your word</small>'}</button>
  <p class="center">Trade hints out loud. Keep your word and your suspicions to yourself. <b id="clock"></b></p>`:player(s.me).submitted?'<h2>Vote submitted</h2><p>Waiting for the others.</p>':ballot()}
+ ${host&&s.canReroll?btn('reroll','Reroll topic','ghost')+'<small>Available until anyone reveals a card.</small>':''}
  ${host&&s.phase==='Discussion'?btn('open','Begin voting','primary'):''}
  <div class="card"><h3>${s.phase==='Voting'?locked:'At the table'}</h3><div class="table">${roster()}</div></div>`
  main.className=choosing?'voting':''
  if(!changed&&!action&&s.phase==='Discussion'&&!!$('.secret')===playing&&!!$('[data-a="open"]')===host&&offline===!!$('header .offline')){
+  if(!s.canReroll&&$('[data-a=reroll]')){const b=$('[data-a=reroll]');b.nextElementSibling.remove();b.remove()}
   $('.table').innerHTML=roster()
   return
  }
@@ -369,6 +443,31 @@ document.addEventListener('click',async e=>{
  if(!a||busy?.op==='vote')return
  let [op,id]=a.split(':')
  switch(op){
+ case 'filters':return filters()
+ case 'allTopics':case 'noTopics':document.querySelectorAll('.topicList input').forEach(x=>x.checked=op==='allTopics');return
+ case 'applyTopics':{
+  const off=[...document.querySelectorAll('.topicList input:not(:checked)')].map(x=>x.value)
+  if(off.length===topicList.length)return notice('Include at least one topic.')
+  settings.excluded=off
+  if(off.includes(settings.topic)||packs[settings.topic]?.every(t=>off.includes(t)))settings.topic='Random'
+  dialog.close();render();return
+ }
+ case 'install':
+  if(installPrompt){await installPrompt.prompt();installPrompt=null;return}
+  return pop('<h2>Add to Home Screen</h2><p>On iPhone or iPad, open Pairanoia in Safari. Tap Share, then Add to Home Screen and Add.</p><p>On Android, open the browser menu and choose Install app or Add to Home screen.</p><p>Games need an internet connection. Install before joining a room.</p>')
+ case 'full':
+  try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{notice('Full screen unavailable on this device.')}
+  return
+ case 'display':return displaySetup()
+ case 'sendTV':return shareText(displayURL(),'Pairanoia table display')
+ case 'openTV':return window.open(displayURL(),'_blank','noopener')
+ case 'exitTV':return location.replace(location.pathname)
+ case 'invite':return shareText(location.href,'Join Pairanoia')
+ case 'reroll':return send('reroll')
+ case 'rematch':
+  if(confirm('Start a rematch with the same settings? Scores will reset.'))return send('rematch')
+  return
+
  case 'rules':return pop(`<h2>How to play</h2>
  <div class="demoPlayer">
  <video id="demo" aria-label="A five-player example round with on-screen instructions" playsinline muted preload="auto" poster="round-preview.jpg?v=cast10" width="800" height="940">
@@ -387,6 +486,8 @@ document.addEventListener('click',async e=>{
  <h3>Scoring</h3><p><b>+2</b> Both partners correct, or correctly solo<br><b>+1</b> Only you found your partner<br><b>+0</b> Wrong pick or exposed</p>
  <p>Only a correct personal pick makes your other guesses count. Outsiders must match the entire team and its word to expose it. Exposure gives everyone on that team +0, even with correct picks.</p>
  <p>${s?.ids.length||s?.round?'Exposure requires '+exposure(s.needed)+'.':'The host chooses 1 valid vote or 2+ valid votes to expose a team.'} The final round defaults to 1×. The host can enter a different multiplier before the match starts. Highest total wins. Tied leaders share the win. Only players dealt into every round qualify in fixed matches.</p>
+ <details><summary>Hosting and rematches</summary><p>Choose which topics to include in Game settings. Reroll before the first reveal to change the topic without changing teams. Custom topics stay fixed. Room → Table display shares the board and scores without revealing private cards. After a fixed match, Rematch starts a fresh game with the same settings.</p></details>
+ <details><summary>Match awards</summary><p>Best Detective counts successful exposures you helped cause. Best Disguise counts paired rounds where you scored. Most Exposed counts rounds exposed. Lone Wolf counts solo wins. Full-match players can share awards. Awards add no points.</p></details>
  <details><summary>Team sizes</summary><p>With 3–4 players the host can set team sizes or keep them random. Larger groups play in pairs with one solo if odd. If someone leaves mid-round, include them in your guesses.</p></details>`)
  case 'show':join=true;home();return
  case 'back':if(busy)return;code='';key=null;join=false;history.replaceState(null,'',location.pathname);home();return
@@ -400,9 +501,10 @@ document.addEventListener('click',async e=>{
   return send(op,{name:$('#name').value})
  case 'copy':case 'share':{
   let text=op==='copy'?location.href:'Pairanoia · '+s.round+' rounds\n'+standings().map(p=>p.name+(guest(p)?' (guest)':'')+' · '+p.points).join('\n')
+  if(op==='share')return shareText(text)
   try{await navigator.clipboard.writeText(text);notice('Copied')}catch{prompt('Copy',text)}return}
  case 'qr':pop('<h2>Scan to join</h2><canvas></canvas>');return window.qr.toCanvas($('canvas'),location.href,{width:254})
- case 'menu':for(const key of expanded)if(key.startsWith('room-'))expanded.delete(key);return pop('<h2>Room</h2>'+(s.host===s.me&&['Discussion','Voting'].includes(s.phase)?btn('cancel','Cancel round','danger'):'')+roster(true,true)+(s.me===s.host?(!s.ids.length?btn('reset','Reset match'):'')+btn('close','Close lobby','danger'):'')+btn('leave','Leave room'))
+ case 'menu':for(const key of expanded)if(key.startsWith('room-'))expanded.delete(key);return pop('<h2>Room</h2>'+btn('display','Table display','ghost')+fullButton()+(s.host===s.me&&['Discussion','Voting'].includes(s.phase)?btn('cancel','Cancel round','danger'):'')+roster(true,true)+(s.me===s.host?(!s.ids.length?btn('reset','Reset match'):'')+btn('close','Close lobby','danger'):'')+btn('leave','Leave room'))
  case 'disconnect':offline=false;return leave()
  case 'leave':dialog.close();return send('leave')
  case 'start':{
@@ -412,9 +514,9 @@ document.addEventListener('click',async e=>{
    $('#multiplier').focus()
    return notice('Enter a positive multiplier with up to two decimals.')
   }
-  return send(op,{multiplier,mode:$('#mode')?.value,roster:s.players.filter(p=>!p.left).length,topic:$('#topic').value,needed:s.round?s.needed:+$('input[name=needed]:checked').value,seconds:+$('#seconds').value||0,limit:+$('#limit').value||0,custom:$('#custom').value})
+  return send(op,{excluded:excluded(),multiplier,mode:$('#mode')?.value,roster:s.players.filter(p=>!p.left).length,topic:$('#topic').value,needed:s.round?s.needed:+$('input[name=needed]:checked').value,seconds:+$('#seconds').value||0,limit:+$('#limit').value||0,custom:$('#custom').value})
  }
- case 'reveal':if(offline)return notice('Reconnect to reveal');reveal=!reveal;break
+ case 'reveal':if(offline)return notice('Reconnect to reveal');if(!s.word){if(!busy||busy.op==='sync')return send('reveal');return}reveal=!reveal;break
  case 'pick':partner=id;break
  case 'change':reset();break
  case 'word':pickWord=pickWord===s.board[+id]?'':s.board[+id];commitTeam();break
@@ -455,7 +557,7 @@ document.addEventListener('click',async e=>{
 function hide(){if(reveal){reveal=false;render('hide')}}
 window.addEventListener('blur',hide)
 function wake(){
- if(document.hidden)return
+ if(tv||document.hidden)return
  main.style.visibility=''
  if(busy?.op==='sync'){busy.controller.abort();busy=null}
  if(s||code&&key&&!$('#name'))send('sync')
@@ -468,10 +570,11 @@ window.addEventListener('pagehide',suspend)
 window.addEventListener('pageshow',e=>{if(e.persisted)wake()})
 // Same-tab invite links change only the fragment and do not reload the app.
 window.addEventListener('hashchange',()=>{
- if(location.hash.slice(1).toUpperCase()!==code)location.reload()
+ if(!tv&&location.hash.slice(1).toUpperCase()!==code)location.reload()
 })
 window.addEventListener('online',wake)
 document.addEventListener('visibilitychange',()=>document.hidden?suspend():wake())
-setInterval(()=>{if((s||offline&&code&&key&&!$('#name'))&&!document.hidden)send('sync')},3000)
+setInterval(()=>{if(!tv&&(s||offline&&code&&key&&!$('#name'))&&!document.hidden)send('sync')},3000)
 setInterval(()=>{if(s?.until&&$('#clock'))$('#clock').textContent=Math.max(0,Math.ceil((s.until-Date.now()-delta)/1000))+'s'},300)
-if(code&&key){main.textContent='Reconnecting…';send('sync')}else home()
+if(tv)startTV()
+else if(code&&key){main.textContent='Reconnecting…';send('sync')}else home()

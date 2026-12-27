@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import {init,act,score,validate,packs} from './rounds.mjs'
+import {init,act,score,validate,packs,watch} from './rounds.mjs'
 import {topics} from './deck.mjs'
 import {layouts} from './layouts.mjs'
 const keys=Object.keys(topics)
-assert.equal(keys.length,64)
+assert.equal(keys.length,100)
 for(const [title,words] of Object.entries(topics)){
  assert.equal(words.length,24,title)
  assert.equal(new Set(words.map(w=>w.normalize('NFKC').trim().toLowerCase())).size,24,title)
@@ -74,4 +74,43 @@ console.log({rounds,ballots,topics:keys.length})
  assert.deepEqual(s.result.points,{[a]:2,[b]:2,[c]:0})
  assert.deepEqual(s.players.map(p=>[p.right,p.exposed,p.hits,p.soloWins,p.solo]),[[1,0,1,1,1],[1,0,1,1,1],[0,1,0,0,1]])
  assert.equal(go('C','sync').left,true)
+}
+{
+ const s=init('ABCDE23')
+ const go=(key,op,data={})=>act(s,{key,op,name:key,guard:true,rev:s.rev,dealId:s.dealId,...data},100)
+ for(const k of ['X','Y','Z'])go(k,'join')
+ const excluded=keys.filter(t=>!['Science','Space'].includes(t))
+ const cfg={mode:'2+1',topic:'Random',excluded,limit:3,seconds:120,multiplier:1.75,needed:1}
+ assert.throws(()=>go('X','start',{...cfg,topic:'Food'}))
+ assert.throws(()=>go('X','start',{...cfg,excluded:keys}))
+ const start=go('X','start',cfg)
+ assert(!start.word&&start.canReroll)
+ const members=s.teams.map(t=>t.ids.slice())
+ assert.throws(()=>go('Y','reroll'))
+ const next=go('X','reroll')
+ assert.notEqual(next.topic,start.topic)
+ assert.deepEqual(new Set([next.topic,start.topic]),new Set(['Science','Space']))
+ assert.deepEqual(s.teams.map(t=>t.ids),members)
+ assert.throws(()=>go('Z','reveal',{dealId:start.dealId}))
+ const card=go('Y','reveal')
+ assert(card.board.includes(card.word)&&!card.canReroll)
+ assert.throws(()=>go('X','reroll'))
+ const screen=JSON.parse(JSON.stringify(watch(s,100)))
+ for(const k of ['teams','votes','word','me','settings','result'])assert(!(k in screen))
+ assert.deepEqual(Object.keys(screen.players[0]).sort(),['name','played','points'])
+ for(let j=0;j<3;j++){
+  if(j){go('X','next');go('X','start',cfg)}
+  go('X','open')
+  for(const p of s.players){
+   const mine=s.teams.find(t=>t.ids.includes(p.id)),other=s.teams.find(t=>t!==mine)
+   go(p.key,'vote',{partner:mine.ids.find(id=>id!==p.id)??p.id,groups:[other.ids],words:[other.word]})
+  }
+  assert.equal(watch(s,100).teams.length,2)
+ }
+ const again=go('X','rematch')
+ assert.equal(again.round,0)
+ assert.equal(again.phase,'Discussion')
+ assert.deepEqual(again.settings,cfg)
+ assert(again.players.every(p=>!p.points&&!p.played&&!p.history.length))
+ console.log('Exclusions, display privacy, reroll locks and rematch passed')
 }
