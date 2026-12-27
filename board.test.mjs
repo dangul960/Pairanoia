@@ -72,5 +72,6 @@ console.log({rounds,ballots,topics:keys.length})
  go('C','leave')
  assert.equal(s.phase,'Results')
  assert.deepEqual(s.result.points,{[a]:2,[b]:2,[c]:0})
+ assert.deepEqual(s.players.map(p=>[p.right,p.exposed,p.hits,p.soloWins,p.solo]),[[1,0,1,1,1],[1,0,1,1,1],[0,1,0,0,1]])
  assert.equal(go('C','sync').left,true)
 }

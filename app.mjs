@@ -130,10 +130,12 @@ function roster(stats=false,manage=false){
  const label=name(p.id)+(status?'<small>'+status+'</small>':'')
  const person=p.played?`<button class="personName" data-a="history:${key}" aria-expanded="${open}" aria-controls="${key}">${label}</button>`:'<b>'+label+'</b>'
  return `<div class="person"><span class="avatar">${esc(Array.from(p.name)[0].toUpperCase())}</span>${person}${s.round||stats?'<strong>'+p.points+' pt</strong>':''}${manage&&s.phase==='Lobby'&&s.host===s.me&&p.id!==s.me?btn('remove:'+p.id,'Remove','ghost'):''}</div>`+
- (p.played?`<div class="history" id="${key}" ${open?'':'hidden'}><b>${p.right} of ${p.played} personal picks correct</b>
- <small>Correct guesses ${p.hits} · Excluded ${p.voided} · Exposed ${p.exposed} · Solo wins ${p.soloWins}/${p.solo}</small>
- <small>Recent rounds · newest first</small>
- ${p.history.map(h=>'<div class="line"><b>'+esc(h.word)+'</b><span>'+esc(h.partner)+'</span></div>').join('')}</div>`:'')
+ (p.played?`<div class="history" id="${key}" ${open?'':'hidden'}>
+ <div class="line"><span>Guessed own team correctly:</span><b>${p.right}</b></div>
+ <div class="line"><span>Got exposed:</span><b>${p.exposed}</b></div>
+ <div class="line"><span>Exposed others:</span><b>${p.hits}</b></div>
+ <div class="line"><span>Solo wins:</span><b>${p.soloWins}/${p.solo}</b></div>
+ ${manage?'<small>Recent rounds · newest first</small>'+p.history.map(h=>'<div class="line"><b>'+esc(h.word)+'</b><span>'+esc(h.partner)+'</span></div>').join(''):''}</div>`:'')
  }).join('')
 }
 const select=(id,label,values,current)=>`<label>${label}<select id="${id}">${values.map(v=>`<option ${v==current?'selected':''}>${v}</option>`).join('')}</select></label>`

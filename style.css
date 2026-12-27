@@ -117,3 +117,6 @@ button.flip{display:block;text-align:left;margin:10px 0;padding:15px 18px;overfl
 .ballotBack .pickLine{color:#e2ccff;margin:1px 0 10px}
 .ballotBack .guessLine{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
 .guessLine span{margin:0}.guessLine b{text-align:right}
+.history .line:first-child{border-top:0}
+.history .line b{font-variant-numeric:tabular-nums}
+.history .line span+b{flex:none;color:#e3c9ff}

@@ -87,7 +87,7 @@ function finish(s){
    let p=s.players.find(x=>x.id===id),solo=t.ids.length===1,won=r.points[id]>0
    p.points=Number((p.points+r.points[id]).toFixed(2));p.played++;p.wins+=+won;p.solo+=+solo;p.soloWins+=+(solo&&won)
    p.right+=+t.correct.includes(id);p.exposed+=+t.exposed
-   p.hits+=r.teams.filter(o=>o.by.includes(id)).length
+   p.hits+=r.teams.filter(o=>o.exposed&&o.by.includes(id)).length
    if(!t.correct.includes(id))p.voided+=s.votes[id]?.groups.length||0
    p.history=[{word:t.word,partner:s.players.find(x=>x.id!==id&&t.ids.includes(x.id))?.name||'Solo'},...p.history].slice(0,5)
   }
