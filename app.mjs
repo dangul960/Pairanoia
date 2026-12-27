@@ -26,7 +26,7 @@ function setupDemo(video){
  function sync(){
   play.textContent=video.ended?'Replay':video.paused?'Play':'Pause'
   seek.value=video.currentTime
-  clock.textContent=time(video.currentTime)+' / 0:40'
+  clock.textContent=time(video.currentTime)+' / 0:53'
  }
  // Load on demand. A local blob also supports seeking on hosts without byte ranges.
  let url,loading,closed=false
@@ -51,7 +51,7 @@ function setupDemo(video){
   if(!video.paused){video.pause();return}
   await prepare()
   if(closed)return
-  if(video.ended||video.currentTime>=39.95)video.currentTime=0
+  if(video.ended||video.currentTime>=52.95)video.currentTime=0
   video.play().catch(()=>{if(!closed)video.controls=true})
  }
  video.onclick=play.onclick=toggle
@@ -348,11 +348,11 @@ document.addEventListener('click',async e=>{
  switch(op){
  case 'rules':return pop(`<h2>How to play</h2>
  <div class="demoPlayer">
- <video id="demo" aria-label="A five-player example round with on-screen instructions" playsinline muted preload="none" poster="round-preview.jpg" width="800" height="940">
- <source src="round-demo.mp4" type="video/mp4">
- <source src="round-demo.webm" type="video/webm">
+ <video id="demo" aria-label="A five-player example round with on-screen instructions" playsinline muted preload="none" poster="round-preview.jpg?v=cast8" width="800" height="940">
+ <source src="round-demo.mp4?v=cast8" type="video/mp4">
+ <source src="round-demo.webm?v=cast8" type="video/webm">
  </video>
- <div id="demoBar"><button id="demoPlay" type="button" aria-controls="demo">Play</button><input type="range" id="demoSeek" min="0" max="40" value="0" step="0.1" aria-label="Demo playback position in seconds"><small id="demoTime">0:00 / 0:40</small></div>
+ <div id="demoBar"><button id="demoPlay" type="button" aria-controls="demo">Play</button><input type="range" id="demoSeek" min="0" max="53" value="0" step="0.1" aria-label="Demo playback position in seconds"><small id="demoTime">0:00 / 0:53</small></div>
  </div>
  <p><b>1. Find your word.</b> Everyone sees the same 16 choices from a pool of 24. Tap to see your secret word. One person may share it with you.</p>
  <p><b>2. Give a hint out loud.</b> Help your partner recognize you without giving away your word or naming your team.</p>
