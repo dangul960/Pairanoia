@@ -3,7 +3,7 @@ import {init,act,score,validate,packs,watch} from './rounds.mjs'
 import {topics} from './deck.mjs'
 import {layouts} from './layouts.mjs'
 const keys=Object.keys(topics)
-assert.equal(keys.length,100)
+assert.equal(keys.length,94)
 for(const [title,words] of Object.entries(topics)){
  assert.equal(words.length,24,title)
  assert.equal(new Set(words.map(w=>w.normalize('NFKC').trim().toLowerCase())).size,24,title)

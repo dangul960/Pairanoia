@@ -143,6 +143,14 @@ function reroll(s,now){
  s.until=s.seconds?now+s.seconds*1000:0
 }
 export function act(s,m,now){
+ // Migrate saved filters without disturbing cards already dealt.
+ if(s.settings){
+  const cfg=s.settings
+  cfg.excluded=cfg.excluded.filter(t=>Object.hasOwn(topics,t))
+  if(cfg.topic!=='Custom'&&!Object.hasOwn(topics,cfg.topic)&&!Object.hasOwn(packs,cfg.topic))cfg.topic='Random'
+  if(packs[cfg.topic]?.every(t=>cfg.excluded.includes(t)))cfg.topic='Random'
+  if(cfg.excluded.length===Object.keys(topics).length)cfg.excluded=[]
+ }
  let p=s.players.find(x=>x.key===m.key),op=m.op
  if(op==='join'&&!p){
   check(s.players.length<20,'Room full')
