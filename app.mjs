@@ -160,6 +160,7 @@ async function send(op,data={}){
   let res=await fetch(api,{method:'POST',body:JSON.stringify({v:3,key,code,op,rev:s?.rev,dealId:s?.dealId,...data}),signal:task.controller.signal})
   let next=await res.json()
   if(busy!==task)return
+  if(op==='join'&&next.error)sessionStorage.removeItem('joining-'+code)
   if(next.left||next.error==='Session unavailable'&&op==='sync'&&!s){
    const previous=code
    if(!next.left)delete localStorage['pairanoia-'+previous]
@@ -184,6 +185,7 @@ async function send(op,data={}){
   }
   if(transition){lastScreen='';reset();dialog.close();scrollTo(0,0)}
   code=next.code;localStorage.pairanoiaRoom=code;localStorage['pairanoia-'+code]=key
+  if(op==='join')sessionStorage.removeItem('joining-'+code)
   if(location.hash!=='#'+code)history.replaceState(null,'',location.pathname+'#'+code)
   delta=next.now-Date.now()
   if(offline)reveal=false
@@ -355,6 +357,7 @@ function render(action=''){
 main.oninput=e=>{
  let id=e.target.name||e.target.id
  if(id==='name')localStorage.pairanoiaName=e.target.value
+ if(id==='code'&&busy){e.target.value=code;return}
  if(id==='code')code=e.target.value.toUpperCase().trim()
  if(id==='limit'&&$('#boostRow'))$('#boostRow').hidden=e.target.value==='Unlimited'
  if(['multiplier','mode','topic','custom','needed','seconds','limit'].includes(id))settings[id]=e.target.value
@@ -369,7 +372,7 @@ document.addEventListener('click',async e=>{
  case 'rules':return pop(`<h2>How to play</h2>
  <div class="demoPlayer">
  <video id="demo" aria-label="A five-player example round with on-screen instructions" playsinline muted preload="auto" poster="round-preview.jpg?v=cast10" width="800" height="940">
- ${location.hostname==='pairanoia.dguller24.workers.dev' ? `
+ ${['pairanoia.dguller24.workers.dev','pairanoia.app'].includes(location.hostname) ? `
  <source src="https://dangul960.github.io/Pairanoia/round-demo.mp4?v=cast10" type="video/mp4">
  <source src="https://dangul960.github.io/Pairanoia/round-demo.webm?v=cast10" type="video/webm">` : ''}
  <source src="round-demo.mp4?v=cast10" type="video/mp4">
@@ -386,12 +389,14 @@ document.addEventListener('click',async e=>{
  <p>${s?.ids.length||s?.round?'Exposure requires '+exposure(s.needed)+'.':'The host chooses 1 valid vote or 2+ valid votes to expose a team.'} The final round defaults to 1×. The host can enter a different multiplier before the match starts. Highest total wins. Tied leaders share the win. Only players dealt into every round qualify in fixed matches.</p>
  <details><summary>Team sizes</summary><p>With 3–4 players the host can set team sizes or keep them random. Larger groups play in pairs with one solo if odd. If someone leaves mid-round, include them in your guesses.</p></details>`)
  case 'show':join=true;home();return
- case 'back':if(busy)return;code='';join=false;home();return
+ case 'back':if(busy)return;code='';key=null;join=false;history.replaceState(null,'',location.pathname);home();return
  case 'join':case 'create':
   if(busy)return
   if(!$('#name').value.trim())return notice('Enter your name')
   if(op==='join'&&!/^[A-Z2-9]{7}$/.test(code))return notice('Enter a seven-character lobby code')
-  key=(op==='join'&&localStorage['pairanoia-'+code])||crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')
+  // Reuse this seat on retry if the server accepted a join but its reply was lost.
+  key=(op==='join'&&(localStorage['pairanoia-'+code]||sessionStorage['joining-'+code]))||crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')
+  if(op==='join')sessionStorage['joining-'+code]=key
   return send(op,{name:$('#name').value})
  case 'copy':case 'share':{
   let text=op==='copy'?location.href:'Pairanoia · '+s.round+' rounds\n'+standings().map(p=>p.name+(guest(p)?' (guest)':'')+' · '+p.points).join('\n')
@@ -461,6 +466,10 @@ function suspend(){
 }
 window.addEventListener('pagehide',suspend)
 window.addEventListener('pageshow',e=>{if(e.persisted)wake()})
+// Same-tab invite links change only the fragment and do not reload the app.
+window.addEventListener('hashchange',()=>{
+ if(location.hash.slice(1).toUpperCase()!==code)location.reload()
+})
 window.addEventListener('online',wake)
 document.addEventListener('visibilitychange',()=>document.hidden?suspend():wake())
 setInterval(()=>{if((s||offline&&code&&key&&!$('#name'))&&!document.hidden)send('sync')},3000)
