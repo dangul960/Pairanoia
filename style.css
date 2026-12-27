@@ -124,7 +124,10 @@ button.flip{display:block;text-align:left;margin:10px 0;padding:15px 18px;overfl
 .demoPlayer{clear:both;overflow:hidden;border-radius:18px;background:#1b112a;border:1px solid #ffffff20;margin:0 auto 20px;max-width:380px}
 #demo{display:block;width:100%;height:auto;aspect-ratio:800/940;cursor:pointer}
 #demoBar:not([hidden]){display:flex;align-items:center;gap:10px;padding:3px 12px 5px}
-#demoPlay{background:#d8bfff;color:#241637;width:auto;min-width:66px;min-height:40px;padding:6px 9px;font-size:14px;border-radius:12px}
+#demoPlay,#demoReplay{display:grid;place-items:center;flex:0 0 44px;width:44px;min-height:44px;padding:0;border-radius:14px;background:#d8bfff;color:#241637}
+#demoReplay:not(.ended){background:#372849;color:#e6d6ff}
+#demoPlay[aria-label="Play"] .pause,#demoPlay[aria-label="Pause"] .start{display:none}
+@media(max-width:380px){#demoBar:not([hidden]){gap:5px;padding-inline:6px}}
 #demoSeek{min-width:0;flex:1;padding:0;margin:0;accent-color:#d8bfff;background:transparent;cursor:pointer}
 #demoTime{font-size:12px;font-variant-numeric:tabular-nums;color:#e8dcff}
 

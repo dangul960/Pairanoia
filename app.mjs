@@ -22,9 +22,12 @@ for(const event of ['pointerdown','pointercancel','keydown','scroll'])document.a
 window.addEventListener('blur',clearHover)
 function setupDemo(video){
  const play=$('#demoPlay'),seek=$('#demoSeek'),clock=$('#demoTime')
+ const replay=$('#demoReplay')
  const time=n=>'0:'+String(Math.floor(n)).padStart(2,'0')
  function sync(){
-  play.textContent=video.ended?'Replay':video.paused?'Play':'Pause'
+  play.setAttribute('aria-label',video.paused?'Play':'Pause')
+  play.disabled=video.ended
+  replay.classList.toggle('ended',video.ended)
   seek.value=video.currentTime
   clock.textContent=time(video.currentTime)+' / 0:53'
  }
@@ -33,7 +36,7 @@ function setupDemo(video){
  const controller=new AbortController()
  async function loadClip(){
   const source=[...video.querySelectorAll('source')].find(s=>video.canPlayType(s.type))||video.querySelector('source')
-  play.disabled=true;play.textContent='…'
+  play.disabled=replay.disabled=true
   try{
    const response=await fetch(source.src,{signal:controller.signal})
    if(!response.ok)throw Error()
@@ -44,7 +47,7 @@ function setupDemo(video){
    video.load()
   }catch{
    if(!closed)video.load()
-  }finally{play.disabled=false;sync()}
+  }finally{replay.disabled=false;sync()}
  }
  const prepare=()=>loading??=loadClip()
  const toggle=async()=>{
@@ -54,7 +57,14 @@ function setupDemo(video){
   if(video.ended||video.currentTime>=52.95)video.currentTime=0
   video.play().catch(()=>{if(!closed)video.controls=true})
  }
+ replay.onclick=async()=>{
+  await prepare()
+  if(closed)return
+  video.currentTime=0
+  video.play().catch(()=>{if(!closed)video.controls=true})
+ }
  video.onclick=play.onclick=toggle
+ sync()
  for(const event of ['timeupdate','play','pause','ended','seeked'])video.addEventListener(event,sync)
  seek.oninput=async()=>{
   const t=Number(seek.value)
@@ -348,11 +358,12 @@ document.addEventListener('click',async e=>{
  switch(op){
  case 'rules':return pop(`<h2>How to play</h2>
  <div class="demoPlayer">
- <video id="demo" aria-label="A five-player example round with on-screen instructions" playsinline muted preload="none" poster="round-preview.jpg?v=cast8" width="800" height="940">
- <source src="round-demo.mp4?v=cast8" type="video/mp4">
- <source src="round-demo.webm?v=cast8" type="video/webm">
+ <video id="demo" aria-label="A five-player example round with on-screen instructions" playsinline muted preload="none" poster="round-preview.jpg?v=cast9" width="800" height="940">
+ <source src="round-demo.mp4?v=cast9" type="video/mp4">
+ <source src="round-demo.webm?v=cast9" type="video/webm">
  </video>
- <div id="demoBar"><button id="demoPlay" type="button" aria-controls="demo">Play</button><input type="range" id="demoSeek" min="0" max="53" value="0" step="0.1" aria-label="Demo playback position in seconds"><small id="demoTime">0:00 / 0:53</small></div>
+ <div id="demoBar"><button id="demoPlay" type="button" aria-controls="demo" aria-label="Play"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path class="start" d="M6 3L21 12 6 21Z"/><path class="pause" d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg></button>
+ <button id="demoReplay" type="button" aria-controls="demo" aria-label="Replay"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a8.2 8.2 0 1 1 1 7M4 4v6h6"/></svg></button><input type="range" id="demoSeek" min="0" max="53" value="0" step="0.1" aria-label="Demo playback position in seconds"><small id="demoTime">0:00 / 0:53</small></div>
  </div>
  <p><b>1. Find your word.</b> Everyone sees the same 16 choices from a pool of 24. Tap to see your secret word. One person may share it with you.</p>
  <p><b>2. Give a hint out loud.</b> Help your partner recognize you without giving away your word or naming your team.</p>
