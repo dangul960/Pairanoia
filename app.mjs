@@ -5,6 +5,21 @@ const $=q=>document.querySelector(q),main=$('main'),dialog=$('dialog'),invite=lo
 let code=invite||localStorage.pairanoiaRoom||'',key=localStorage['pairanoia-'+code],s,busy=null,offline=false,join=!!invite,reveal=false,partner,groups=[],pending=[],timer,settings={},delta=0
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const btn=(a,t,c='',disabled=false)=>`<button data-a="${a}" class="${c}" ${disabled?'disabled':''}>${t}</button>`
+// Only a moving mouse should highlight a button. Touch browsers can retain
+// :hover, and a new screen can put a different button under a parked cursor.
+let hoverTarget=null
+function clearHover(){
+ hoverTarget?.removeAttribute('data-hover')
+ hoverTarget=null
+}
+document.addEventListener('pointermove',e=>{
+ const button=e.pointerType==='mouse'&&!e.buttons?e.target.closest('button:enabled'):null
+ if(button===hoverTarget)return
+ clearHover()
+ if(button){hoverTarget=button;button.setAttribute('data-hover','')}
+})
+for(const event of ['pointerdown','pointercancel','keydown','scroll'])document.addEventListener(event,clearHover,true)
+window.addEventListener('blur',clearHover)
 function setupDemo(video){
  const play=$('#demoPlay'),seek=$('#demoSeek'),clock=$('#demoTime')
  const time=n=>'0:'+String(Math.floor(n)).padStart(2,'0')
@@ -279,7 +294,7 @@ function render(action=''){
  const choosing=s.phase==='Voting'&&playing&&!player(s.me).submitted
  const screen=s.phase+(choosing?'Pick':'')+s.round
  const changed=screen!==lastScreen,board=$('.board')?.scrollTop||0,grid=$('.picker .grid')?.scrollTop||0
- const focus=document.activeElement?.dataset?.a
+ const focus=main.contains(document.activeElement)&&document.activeElement.matches('button:focus-visible')?document.activeElement.dataset.a:null
  const field=document.activeElement
  const caret=['custom','multiplier'].includes(field?.id)?[field.selectionStart,field.selectionEnd]:null
  const locked=s.players.filter(p=>p.submitted).length+' / '+s.players.filter(p=>s.ids.includes(p.id)&&(!p.left||p.submitted)).length+' voted'
