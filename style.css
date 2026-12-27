@@ -106,3 +106,14 @@ button.flip{display:block;text-align:left;margin:10px 0;padding:15px 18px;overfl
 .factor{display:block;position:relative}
 .factor input{padding-right:45px}
 .factor span{position:absolute;right:17px;top:50%;transform:translateY(-50%);font-size:21px;pointer-events:none}
+.person .personName{flex:1;min-width:68px;text-align:left;background:transparent;border:0;margin:0;padding:9px 0;overflow-wrap:anywhere}
+.personName[aria-expanded=true]{color:#dec4ff}
+.history{background:#ffffff08;border-radius:14px;padding:12px 14px;margin-bottom:10px;font-size:14px;overflow-wrap:anywhere}
+.history small{display:block;font-size:13px;margin:6px 0 10px}
+.history .line{border-top:1px solid #ffffff14;padding:7px 0}
+.tiles button.assigned:disabled{background:#413054;color:#ebdfff;border-color:#ae8ad6;opacity:1;gap:2px}
+.assigned small{color:#e1c4ff;font-size:10px;font-weight:700;letter-spacing:0}
+.ballotBack>b{font-size:17px}
+.ballotBack .pickLine{color:#e2ccff;margin:1px 0 10px}
+.ballotBack .guessLine{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.guessLine span{margin:0}.guessLine b{text-align:right}

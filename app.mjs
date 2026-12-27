@@ -33,7 +33,7 @@ function home(){
 }
 const player=id=>s.players.find(p=>p.id===id),name=id=>esc(player(id)?.name||'—'),names=g=>g.map(name).join(' + ')
 let words=[],pickWord='',solo=false
-const flipped=new Set()
+const flipped=new Set(), expanded=new Set()
 const draftID=()=>s?.dealId?'pairanoia-draft-'+s.code+'-'+s.me:null
 function saveDraft(){
  const id=draftID()
@@ -58,7 +58,7 @@ function leave(){
  busy?.controller.abort();busy=null
  delete localStorage.pairanoiaRoom;code='';s=key=null;join=false;history.replaceState(null,'',location.pathname);dialog.close();home()
 }
-function reset(){flipped.clear();words=[];pickWord="";solo=false;partner=undefined;pending=[];groups=[];reveal=false}
+function reset(){expanded.clear();flipped.clear();words=[];pickWord="";solo=false;partner=undefined;pending=[];groups=[];reveal=false}
 async function send(op,data={}){
  if(!api){home();notice('Multiplayer server pending deployment.');return}
  if(busy){
@@ -126,7 +126,14 @@ function race(){
 function roster(stats=false,manage=false){
  return standings().map(p=>{
  let status=[guest(p)?'Guest':'',p.id===s.me?'You':'',p.id===s.host?'Host':'',p.left?'Left':!p.online?'Away · seat saved':'',s.phase==='Voting'&&p.submitted?'✓ Locked':'',['Discussion','Voting'].includes(s.phase)&&!s.ids.includes(p.id)?'Waiting':''].filter(Boolean).join(' · ')
- return `<div class="person"><span class="avatar">${esc(Array.from(p.name)[0].toUpperCase())}</span><b>${name(p.id)}<small>${status}</small></b>${s.round||stats?'<strong>'+p.points+' pt</strong>':''}${manage&&s.phase==='Lobby'&&s.host===s.me&&p.id!==s.me?btn('remove:'+p.id,'Remove','ghost'):''}</div>`+(stats?`<details><summary>${p.played} ${p.played===1?'round':'rounds'} · ${p.right}/${p.played} correct</summary>Correct guesses ${p.hits} · Invalid guesses ${p.voided} · Times exposed ${p.exposed} · Solo wins ${p.soloWins}/${p.solo}<p>${p.history.map(h=>esc(h.word)+' / '+esc(h.partner)).join('<br>')}</p></details>`:'')
+ const key=(manage?'room-':'list-')+p.id,open=expanded.has(key)
+ const label=name(p.id)+(status?'<small>'+status+'</small>':'')
+ const person=p.played?`<button class="personName" data-a="history:${key}" aria-expanded="${open}" aria-controls="${key}">${label}</button>`:'<b>'+label+'</b>'
+ return `<div class="person"><span class="avatar">${esc(Array.from(p.name)[0].toUpperCase())}</span>${person}${s.round||stats?'<strong>'+p.points+' pt</strong>':''}${manage&&s.phase==='Lobby'&&s.host===s.me&&p.id!==s.me?btn('remove:'+p.id,'Remove','ghost'):''}</div>`+
+ (p.played?`<div class="history" id="${key}" ${open?'':'hidden'}><b>${p.right} of ${p.played} personal picks correct</b>
+ <small>Correct guesses ${p.hits} · Excluded ${p.voided} · Exposed ${p.exposed} · Solo wins ${p.soloWins}/${p.solo}</small>
+ <small>Recent rounds · newest first</small>
+ ${p.history.map(h=>'<div class="line"><b>'+esc(h.word)+'</b><span>'+esc(h.partner)+'</span></div>').join('')}</div>`:'')
  }).join('')
 }
 const select=(id,label,values,current)=>`<label>${label}<select id="${id}">${values.map(v=>`<option ${v==current?'selected':''}>${v}</option>`).join('')}</select></label>`
@@ -156,6 +163,8 @@ function lobby(host){
 function tiles(voting=false,enabled=false){
  return '<div class="tiles">'+s.board.map((w,i)=>{
   const long=w.split(' ').some(part=>part.length>=10)?'long':''
+  const assigned=words.indexOf(w)
+  if(voting&&assigned>=0)return btn('word:'+i,'<span>'+esc(w)+'</span><small>✓ Team '+(assigned+1)+'</small>',long+' assigned',true)
   return voting?
   btn('word:'+i,esc(w),long+(pickWord===w?' selected':''),!enabled||s.word===w||words.includes(w)):
   '<span class="'+long+'">'+esc(w)+'</span>'}).join('')+'</div>'
@@ -196,15 +205,17 @@ function results(host){
  let leaders=r.leaders??entrants.filter(p=>p.points===top).map(p=>p.id)
  let mine=r.points[s.me]
  let title=end?(!leaders.length?'No full-match players':(leaders.length>1?'Tie · ':'Winner · ')+names(leaders)):mine===undefined?'Round results':signed(mine)+(Math.abs(mine)===1?' point':' points')+' for you'
- return `<div class="center"><div class="eyebrow">${end?'Match complete':'Round '+s.round}</div><h2>${title}</h2>${end&&mine!==undefined?'<p>Final round · '+signed(mine)+(r.weight!==1?' ('+r.weight+'×)':'')+'</p>':race()}<p class="flipHint">Tap a team card to flip it and see everyone’s votes.</p></div>`+
+ return `<div class="center"><div class="eyebrow">${end?'Match complete':'Round '+s.round}</div><h2>${title}</h2>${end&&mine!==undefined?'<p>Final round · '+signed(mine)+(r.weight!==1?' ('+r.weight+'×)':'')+'</p>':race()}<p class="flipHint">Tap any card to see each player’s partner pick and team guesses.</p></div>`+
  r.teams.map((t,i)=>{
   const back=flipped.has(i)
   const front=t.ids.map(id=>`<span class="line"><b>${name(id)}</b><strong>${signed(r.points[id])}</strong></span>`).join('')+
    `<small>${t.exposed?'Exposed by '+t.by.map(name).join(', '):'Hidden · '+t.by.length+' of '+r.needed+' exact votes'}</small>`
   const guesses=t.ids.map(id=>{
    const v=r.votes[id],valid=t.correct.includes(id)
-   return '<span class="ballotBack"><b>'+name(id)+'</b> → '+(!v?'Left before voting':v.partner===id?'Solo':name(v.partner))+
-    (v?'<small>'+(valid?'Correct pick':'Wrong pick · guesses excluded')+'</small>'+v.groups.map((g,j)=>'<span>'+names(g)+' · '+esc(v.words[j])+'</span>').join(''):'')+'</span>'
+   return `<span class="ballotBack"><b>${name(id)}</b>
+    ${!v?'<small>Left before voting</small>':`<span class="pickLine">Partner pick · ${v.partner===id?'Solo':name(v.partner)} ${valid?'✓':'✕'}</span>
+    <small>${valid?'Other team guesses':'Other team guesses · excluded'}</small>
+    ${v.groups.map((g,j)=>`<span class="guessLine"><span>${names(g)}${g.length===1?' (solo)':''}</span><b>${esc(v.words[j])}</b></span>`).join('')}`}</span>`
   }).join('')
   return `<button data-a="flip:${i}" aria-pressed="${back}" class="card reveal flip ${t.exposed?'caught':'win'}"><span class="line eyebrow">${esc(t.word)}${t.ids.length===1?' · Solo':''}<span aria-hidden="true">↻</span></span>${back?guesses:front}</button>`
  }).join('')+
@@ -288,7 +299,7 @@ document.addEventListener('click',async e=>{
   let text=op==='copy'?location.href:'Pairanoia · '+s.round+' rounds\n'+standings().map(p=>p.name+(guest(p)?' (guest)':'')+' · '+p.points).join('\n')
   try{await navigator.clipboard.writeText(text);notice('Copied')}catch{prompt('Copy',text)}return}
  case 'qr':pop('<h2>Scan to join</h2><canvas></canvas>');return window.qr.toCanvas($('canvas'),location.href,{width:254})
- case 'menu':return pop('<h2>Room</h2>'+(s.host===s.me&&['Discussion','Voting'].includes(s.phase)?btn('cancel','Cancel round','danger'):'')+roster(true,true)+(s.me===s.host?(!s.ids.length?btn('reset','Reset match'):'')+btn('close','Close lobby','danger'):'')+btn('leave','Leave room'))
+ case 'menu':for(const key of expanded)if(key.startsWith('room-'))expanded.delete(key);return pop('<h2>Room</h2>'+(s.host===s.me&&['Discussion','Voting'].includes(s.phase)?btn('cancel','Cancel round','danger'):'')+roster(true,true)+(s.me===s.host?(!s.ids.length?btn('reset','Reset match'):'')+btn('close','Close lobby','danger'):'')+btn('leave','Leave room'))
  case 'disconnect':offline=false;return leave()
  case 'leave':dialog.close();return send('leave')
  case 'start':{
@@ -311,6 +322,16 @@ document.addEventListener('click',async e=>{
  case 'solo':solo=!solo;commitTeam();break
  case 'undo':groups.splice(+id,1);words.splice(+id,1);pending=[];pickWord='';solo=false;break
  case 'submit':if(confirm('Submit your vote? You can’t change it afterwards.'))send('vote',{partner,groups,words});return
+ case 'history':{
+  const control=e.target.closest('button')
+  const panel=document.getElementById(id)
+  if(!panel)return
+  const open=panel.hidden
+  open?expanded.add(id):expanded.delete(id)
+  panel.hidden=!open
+  control.setAttribute('aria-expanded',String(open))
+  return
+ }
  case 'flip':{
   const i=+id
   flipped.has(i)?flipped.delete(i):flipped.add(i)
