@@ -36,7 +36,7 @@ function restoreDraft(){
 }
 function leave(){
  if(draftID())try{localStorage.removeItem(draftID())}catch{}
- reset()
+ reset();settings={};offline=false
  busy?.controller.abort();busy=null
  delete localStorage.pairanoiaRoom;code='';s=key=null;join=false;history.replaceState(null,'',location.pathname);dialog.close();home()
 }
@@ -57,11 +57,21 @@ async function send(op,data={}){
   let res=await fetch(api,{method:'POST',body:JSON.stringify({v:2,key,code,op,rev:s?.rev,dealId:s?.dealId,...data}),signal:task.controller.signal})
   let next=await res.json()
   if(busy!==task)return
-  if(next.left){leave();return}
-  if(next.closed||next.error==='Session unavailable'){leave();notice('Session closed or expired.');return}
+  if(next.left||next.error==='Session unavailable'&&op==='sync'&&!s){
+   const previous=code
+   if(!next.left)delete localStorage['pairanoia-'+previous]
+   leave()
+   if(op==='sync'){
+    code=previous;join=true;home()
+    notice(next.left?'You left this room. Join again to return.':'Seat unavailable. Try joining again.')
+   }
+   return
+  }
+  if(next.closed||next.error==='Session unavailable'){delete localStorage['pairanoia-'+code];leave();notice('Session closed or expired.');return}
   if(next.error?.startsWith('Older room'))leave()
   if(next.error){notice(next.error);if(!s)home();return}
   const transition=!s||s.phase!==next.phase||s.round!==next.round||s.dealId!==next.dealId
+  if(op==='reset')settings={}
   if(transition){lastScreen='';reset();dialog.close();scrollTo(0,0)}
   code=next.code;localStorage.pairanoiaRoom=code;localStorage['pairanoia-'+code]=key
   if(location.hash!=='#'+code)history.replaceState(null,'',location.pathname+'#'+code)
@@ -82,7 +92,7 @@ function race(){
  let ranked=standings().filter(p=>!guest(p)),me=player(s.me)
  if(guest(me))return '<p class="center">Playing as a guest · Ranked next match</p>'
  const gap=ranked[0].points-me.points,lead=ranked.length>1?me.points-ranked[1].points:0
- const status=gap?gap+' behind first':lead?'Leading by '+lead:'Tied for first'
+ const status=ranked.length===1?'Only ranked player':gap?gap+' behind first':lead?'Leading by '+lead:'Tied for first'
  return '<p class="center">'+status+' · '+(s.limit===s.round+1?roundLabel()+' next':(s.limit-s.round)+' rounds left')+'</p>'
 }
 function roster(stats=false){
@@ -104,7 +114,7 @@ function lobby(host){
  <label id="customLabel" ${settings.topic==='Custom'?'':'style="display:none"'}>Words separated by commas<textarea id="custom" maxlength="1500">${esc(settings.custom)}</textarea></label>
  ${select('difficulty','Difficulty',['Easy','Standard','Challenging'],settings.difficulty||'Standard')}
  <div class="row">${select('seconds','Hint timer',['Off',60,120,180],settings.seconds)+select('limit','Rounds',s.round?[s.limit||'Unlimited']:['Unlimited',3,5,10],s.round?s.limit||'Unlimited':settings.limit||5)}</div>
- ${s.round?(s.boost?'<p>Final round · 1.5× points</p>':''):'<div id="boostRow" '+(settings.limit==='Unlimited'?'hidden':'')+'>'+select('boost','Final round',['Standard','1.5× points'],settings.boost)+'<small>1.5× multiplies every final score, including penalties.</small></div>'}
+ ${s.round?(s.boost?'<p>Final round · 1.5× points</p>':''):'<div id="boostRow" '+(settings.limit==='Unlimited'?'hidden':'')+'>'+select('boost','Final round',['Standard','1.5× points'],settings.boost||'1.5× points')+'<small>1.5× applies to final-round points and penalties only.</small></div>'}
  ${btn('start','Start round '+(s.round+1),'primary',s.players.filter(p=>!p.left).length<3)}<small>3+ players. Locking your phone keeps your seat. Remove anyone who’s done playing.</small></div>`:'<p class="center">Waiting for the host to start.</p>'}`
 }
 function ballot(){
@@ -155,6 +165,8 @@ function render(action=''){
  const screen=s.phase+(choosing?'Pick':'')+s.round
  const changed=screen!==lastScreen,board=$('.board')?.scrollTop||0,grid=$('.picker .grid')?.scrollTop||0
  const focus=document.activeElement?.dataset?.a
+ const field=document.activeElement
+ const caret=field?.id==='custom'?[field.selectionStart,field.selectionEnd]:null
  const locked=s.players.filter(p=>p.submitted).length+' / '+s.ids.length+' locked'
  let body=choosing?`<div class="line voteTitle"><b>${esc(s.topic)} · ${roundLabel()}</b><small>${locked}</small></div>${ballot()}`:s.phase==='Lobby'?lobby(host):s.phase==='Results'?results(host):`
  <div class="center"><div class="eyebrow">${roundLabel()} · ${s.phase}</div><h2>${esc(s.topic)}</h2><small>${s.ids.length<=4?(s.mode==='Random'?'Secret team sizes':'Teams · '+s.mode)+' · ':''}${threshold(s.ids.length)===2?'Two valid voters':'One valid voter'} to expose a team</small></div>
@@ -170,6 +182,10 @@ function render(action=''){
   b.scrollTop=['add','solo'].includes(action)?b.scrollHeight:action==='change'?0:board
   $('.picker .grid').scrollTop=grid
   if(action)saveDraft()
+ }
+ if(!changed&&caret&&$('#custom')){
+  $('#custom').focus({preventScroll:true})
+  $('#custom').setSelectionRange(...caret)
  }
  if(!changed&&focus)main.querySelector('[data-a="'+CSS.escape(focus)+'"]')?.focus({preventScroll:true})
  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -201,6 +217,7 @@ document.addEventListener('click',async e=>{
  case 'join':case 'create':
   if(busy)return
   if(!$('#name').value.trim())return notice('Enter your name')
+  if(op==='join'&&!/^[A-Z2-9]{7}$/.test(code))return notice('Enter a seven-character lobby code')
   key=(op==='join'&&localStorage['pairanoia-'+code])||crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')
   return send(op,{name:$('#name').value})
  case 'copy':case 'share':{
@@ -243,6 +260,6 @@ window.addEventListener('pagehide',suspend)
 window.addEventListener('pageshow',e=>{if(e.persisted)wake()})
 window.addEventListener('online',wake)
 document.addEventListener('visibilitychange',()=>document.hidden?suspend():wake())
-setInterval(()=>{if((s||offline&&code&&key)&&!document.hidden)send('sync')},3000)
+setInterval(()=>{if((s||offline&&code&&key&&!$('#name'))&&!document.hidden)send('sync')},3000)
 setInterval(()=>{if(s?.until&&$('#clock'))$('#clock').textContent=Math.max(0,Math.ceil((s.until-Date.now()-delta)/1000))+'s'},300)
 if(code&&key){main.textContent='Reconnecting…';send('sync')}else home()
