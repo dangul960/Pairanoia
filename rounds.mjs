@@ -48,9 +48,11 @@ function deal(s,m,ids){
  check([0,60,120,180].includes(seconds)&&[0,3,5,10].includes(limit))
  const needed=m.needed??(s.round?s.needed:2)
  check([1,2].includes(needed)&&(!s.round||needed===s.needed),'Exposure settings are locked until reset.')
- const boost=m.boost??(s.round?!!s.boost:false)
- check(typeof boost==='boolean'&&(!boost||limit>0),'A boosted final needs a fixed match.')
- check(!s.round||boost===!!s.boost,'Final round settings are locked until reset.')
+ const locked=s.multiplier??(s.boost?1.5:1)
+ const multiplier=m.multiplier??(s.round?locked:m.boost?1.5:1)
+ check(typeof multiplier==='number'&&multiplier>0&&Number.isSafeInteger(Math.round(multiplier*200))&&Number(multiplier.toFixed(2))===multiplier,'Use a positive multiplier with up to two decimals.')
+ check(limit||multiplier===1,'A final multiplier needs a fixed match.')
+ check(!s.round||multiplier===locked,'Final round settings are locked until reset.')
  let pool=topic==='Random'?Object.keys(topics):Object.hasOwn(packs,topic)?packs[topic]:null
  if(pool)topic=shuffle(pool).find(k=>k!==s.topic)||pool[0]
  let words
@@ -71,19 +73,19 @@ function deal(s,m,ids){
  let players=shuffle(ids)
  s.teams=sizes.map((size,i)=>({ids:players.splice(0,size),word:deck[i]}))
  s.mode=mode;s.dealId=crypto.randomUUID()
- Object.assign(s,{boost,ids,topic,needed,limit,seconds,phase:'Discussion',votes:{},result:null})
+ Object.assign(s,{multiplier,boost:multiplier===1.5,ids,topic,needed,limit,seconds,phase:'Discussion',votes:{},result:null})
 }
 function stats(){return {points:0,wins:0,played:0,right:0,hits:0,voided:0,exposed:0,solo:0,soloWins:0,history:[]}}
 function finish(s){
  check(s.phase==='Voting')
  let r=score(s.teams,s.votes,s.needed)
- r.weight=s.boost&&s.round+1===s.limit?1.5:1
+ r.weight=s.round+1===s.limit?(s.multiplier??(s.boost?1.5:1)):1
  if(r.weight!==1)for(let id of s.ids)r.points[id]*=r.weight
  for(let t of r.teams){
   s.recent=[t.word,...s.recent].slice(0,24)
   for(let id of t.ids){
    let p=s.players.find(x=>x.id===id),solo=t.ids.length===1,won=r.points[id]>0
-   p.points+=r.points[id];p.played++;p.wins+=+won;p.solo+=+solo;p.soloWins+=+(solo&&won)
+   p.points=Number((p.points+r.points[id]).toFixed(2));p.played++;p.wins+=+won;p.solo+=+solo;p.soloWins+=+(solo&&won)
    p.right+=+t.correct.includes(id);p.exposed+=+t.exposed
    p.hits+=r.teams.filter(o=>o.by.includes(id)).length
    if(!t.correct.includes(id))p.voided+=s.votes[id]?.groups.length||0
@@ -154,7 +156,7 @@ export function act(s,m,now){
     
     case 'cancel':check(active);clearRound(s);break
     case 'next':check(s.phase==='Results'&&(!s.limit||s.round<s.limit));clearRound(s);break
-    case 'reset':check(!active);clearRound(s);s.round=0;s.limit=0;s.boost=false;s.players.forEach(q=>Object.assign(q,stats()));break
+    case 'reset':check(!active);clearRound(s);s.round=0;s.limit=0;s.boost=false;s.multiplier=1;s.players.forEach(q=>Object.assign(q,stats()));break
     case 'remove':check(!active&&s.phase==='Lobby'&&m.id!==p.id&&s.players.some(q=>q.id===m.id));s.players=s.players.filter(q=>q.id!==m.id);break
     case 'close':s.closed=true;break
     default:check(false)
@@ -163,7 +165,7 @@ export function act(s,m,now){
   }
  }
  let {code,phase,round,topic,host,rev,ids,result,until,needed,limit,seconds}=s
- return {board:s.board,boost:!!s.boost,dealId:s.dealId,mode:s.mode,code,phase,round,topic,host,rev,ids,result,until,needed,limit,seconds,now,me:p.id,
+ return {multiplier:s.multiplier??(s.boost?1.5:1),board:s.board,boost:!!s.boost,dealId:s.dealId,mode:s.mode,code,phase,round,topic,host,rev,ids,result,until,needed,limit,seconds,now,me:p.id,
  word:['Discussion','Voting'].includes(phase)?s.teams.find(t=>t.ids.includes(p.id))?.word:undefined,
  players:s.players.map(({key,seen,...q})=>({...q,online:!q.left&&now-seen<15000,submitted:!!s.votes[q.id]}))}
 }

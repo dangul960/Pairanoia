@@ -30,7 +30,8 @@ for(let n=3;n<=20;n++){
  if(n<20)assert.throws(()=>go(99,'join',{name:'  ｐ  0  '}),/taken/)
  for(let k=0;k<12;k++){
   const mode=n<=4?[...layouts(n),'Random'][k%(layouts(n).length+1)]:layouts(n)[0]
-  const opts={topic:keys[rounds%keys.length],mode,limit:3,seconds:0,boost:k%6>=3,needed:Math.floor(k/3)%2+1}
+  const opts={topic:keys[rounds%keys.length],mode,limit:3,seconds:0,multiplier:[2.25,1,0.75,3][Math.floor(k/3)],needed:Math.floor(k/3)%2+1}
+  if(!k)for(const multiplier of [0,-1,1.234,Infinity])assert.throws(()=>go(0,"start",{...opts,multiplier}))
   const start=go(0,'start',opts)
   assert.equal(new Set(start.board).size,16)
   assert(start.board.every(w=>topics[opts.topic].includes(w)))
@@ -48,9 +49,10 @@ for(let n=3;n<=20;n++){
    assert.throws(()=>go(i,'vote',ballot))
   }
   assert.equal(s.phase,'Results')
-  for(const t of s.teams)for(const id of t.ids)assert.equal(s.result.points[id],k%2&&n-t.ids.length>=opts.needed?0:opts.boost&&s.round===3?3:2)
+  for(const t of s.teams)for(const id of t.ids)assert.equal(s.result.points[id],k%2&&n-t.ids.length>=opts.needed?0:s.round===3?2*opts.multiplier:2)
   const end=s.round===3
   go(0,end?'reset':'next')
+  if(!end)assert.throws(()=>go(0,'start',{...opts,multiplier:7}))
   if(!end)assert.throws(()=>go(0,'start',{...opts,needed:3-opts.needed}))
   rounds++
  }

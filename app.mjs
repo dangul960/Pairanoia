@@ -111,7 +111,10 @@ async function send(op,data={}){
 }
 const guest=p=>!!s.limit&&p.played<s.round
 const standings=()=>s.players.slice().sort((a,b)=>Number(guest(a))-Number(guest(b))||b.points-a.points)
-const roundLabel=()=>s.limit===s.round+1?'Final round'+(s.boost?' · 1.5×':''):'Round '+(s.round+1)+(s.limit?' / '+s.limit:'')
+const factor=()=>s.multiplier??(s.boost?1.5:1)
+const exposure=n=>+n===1?'1 valid vote':'2+ valid votes'
+const enteredFactor=()=>Number(String(settings.multiplier??1).trim().replace(',','.'))
+const roundLabel=()=>s.limit===s.round+1?'Final round'+' · '+factor()+'×':'Round '+(s.round+1)+(s.limit?' / '+s.limit:'')
 function race(){
  if(!s.limit||!s.round||s.round>=s.limit)return ''
  let ranked=standings().filter(p=>!guest(p)),me=player(s.me)
@@ -129,8 +132,8 @@ function roster(stats=false,manage=false){
 const select=(id,label,values,current)=>`<label>${label}<select id="${id}">${values.map(v=>`<option ${v==current?'selected':''}>${v}</option>`).join('')}</select></label>`
 function summaryText(){
  const rounds=s.round?s.limit:settings.limit||5
- const boosted=s.round?s.boost:settings.boost==='1.5× points'
- return [!+rounds?'Unlimited':rounds+' rounds',settings.topic||'Random topic',+rounds&&boosted?'1.5× final':''].filter(Boolean).join(' · ')
+ const multiplier=s.round?factor():enteredFactor()
+ return [!+rounds?'Unlimited':rounds+' rounds',settings.topic||'Random topic',+rounds&&multiplier>0?multiplier+'× final':''].filter(Boolean).join(' · ')
 }
 function lobby(host){
  let count=s.players.filter(p=>!p.left).length
@@ -142,10 +145,10 @@ function lobby(host){
  ${host?end?btn('reset','New match','primary'):`<details class="setup" ${$('.setup')?.open?'open':''}><summary>Game settings<small id="summaryText">${esc(summaryText())}</small></summary>${modes.length?select('mode','Team sizes · '+count+' players',modes,preset)+'<small>Random keeps team sizes secret.</small>':''}
  ${select('topic','Topic',['Random','Custom','Wild','Food','Travel',...Object.keys(topics).sort()],settings.topic)}
  <label id="customLabel" ${settings.topic==='Custom'?'':'style="display:none"'}>24 distinct words separated by commas<textarea id="custom" maxlength="1500">${esc(settings.custom)}</textarea></label>
- ${s.round?'<p>Exposure · '+s.needed+' correct '+(s.needed===1?'vote':'votes')+'</p>':select('needed','Exact votes to expose a team',[1,2],settings.needed||2)}
- ${count===3?'<small>With three players, only one outsider can expose a pair. Choose 1 to allow it.</small>':''}
+ ${s.round?'<p>Exposure · '+exposure(s.needed)+'</p>':`<fieldset class="exposure"><legend>Expose a team with</legend><div class="row">${[1,2].map(n=>`<label><input type="radio" name="needed" value="${n}" ${+(settings.needed||2)===n?'checked':''}><span>${exposure(n)}</span></label>`).join('')}</div></fieldset>`}
+ ${count===3?'<small>With three players, only one outsider can expose a pair. Choose “1 valid vote” to allow it.</small>':''}
  <div class="row">${select('seconds','Timer (sec)',['Off',60,120,180],settings.seconds)+select('limit','Rounds',s.round?[s.limit||'Unlimited']:['Unlimited',3,5,10],s.round?s.limit||'Unlimited':settings.limit||5)}</div>
- ${s.round?(s.boost?'<p>Final round · 1.5× points</p>':''):'<div id="boostRow" '+(settings.limit==='Unlimited'?'hidden':'')+'>'+select('boost','Final round',['1× points','1.5× points'],settings.boost||'1× points')+'<small>1.5× applies to final-round points and penalties only.</small></div>'}
+ ${s.round?(s.limit?'<p>Final round · '+factor()+'×</p>':''):`<div id="boostRow" ${settings.limit==='Unlimited'?'hidden':''}><label>Final round multiplier<span class="factor"><input id="multiplier" inputmode="decimal" autocomplete="off" value="${esc(settings.multiplier??1)}" placeholder="1"><span aria-hidden="true">×</span></span></label></div>`}
  </details>
  ${btn('start',count<3?'Waiting for '+(3-count)+' more '+(count===2?'player':'players'):'Start round '+(s.round+1),'primary',count<3)}`:'<p class="center">Waiting for the host to start.</p>'}
  <div class="line players"><h3>Players · ${count}</h3><small>${s.round?'Points':'Locking your phone saves your seat'}</small></div>${roster()}`
@@ -193,7 +196,7 @@ function results(host){
  let leaders=r.leaders??entrants.filter(p=>p.points===top).map(p=>p.id)
  let mine=r.points[s.me]
  let title=end?(!leaders.length?'No full-match players':(leaders.length>1?'Tie · ':'Winner · ')+names(leaders)):mine===undefined?'Round results':signed(mine)+(Math.abs(mine)===1?' point':' points')+' for you'
- return `<div class="center"><div class="eyebrow">${end?'Match complete':'Round '+s.round}</div><h2>${title}</h2>${end&&mine!==undefined?'<p>Final round · '+signed(mine)+(r.weight===1.5?' (1.5×)':'')+'</p>':race()}<p class="flipHint">Tap a team card to flip it and see everyone’s votes.</p></div>`+
+ return `<div class="center"><div class="eyebrow">${end?'Match complete':'Round '+s.round}</div><h2>${title}</h2>${end&&mine!==undefined?'<p>Final round · '+signed(mine)+(r.weight!==1?' ('+r.weight+'×)':'')+'</p>':race()}<p class="flipHint">Tap a team card to flip it and see everyone’s votes.</p></div>`+
  r.teams.map((t,i)=>{
   const back=flipped.has(i)
   const front=t.ids.map(id=>`<span class="line"><b>${name(id)}</b><strong>${signed(r.points[id])}</strong></span>`).join('')+
@@ -215,10 +218,10 @@ function render(action=''){
  const changed=screen!==lastScreen,board=$('.board')?.scrollTop||0,grid=$('.picker .grid')?.scrollTop||0
  const focus=document.activeElement?.dataset?.a
  const field=document.activeElement
- const caret=field?.id==='custom'?[field.selectionStart,field.selectionEnd]:null
+ const caret=['custom','multiplier'].includes(field?.id)?[field.selectionStart,field.selectionEnd]:null
  const locked=s.players.filter(p=>p.submitted).length+' / '+s.players.filter(p=>s.ids.includes(p.id)&&(!p.left||p.submitted)).length+' voted'
  let body=choosing?`<div class="line voteTitle"><b>${esc(s.topic)} · ${roundLabel()}</b><small>${locked}</small></div>${ballot()}`:s.phase==='Lobby'?lobby(host):s.phase==='Results'?results(host):`
- <div class="center"><div class="eyebrow">${roundLabel()} · ${s.phase}</div><h2>${esc(s.topic)}</h2>${tiles()}<small>${s.ids.length<=4?(s.mode==='Random'?'Secret team sizes':'Teams · '+s.mode)+' · ':''}${s.needed===2?'Two valid voters':'One valid voter'} to expose a team</small></div>
+ <div class="center"><div class="eyebrow">${roundLabel()} · ${s.phase}</div><h2>${esc(s.topic)}</h2>${tiles()}<small>${s.ids.length<=4?(s.mode==='Random'?'Secret team sizes':'Teams · '+s.mode)+' · ':''}${exposure(s.needed)} to expose a team</small></div>
  ${!playing?'<p>You’ll play next round.</p>':s.phase==='Discussion'?`
  <button class="secret" data-a="reveal">${reveal?'<small>Your word</small><strong>'+esc(s.word)+'</strong><small>Tap to hide</small>':'<img src="eyes.svg" alt=""><small>Tap to reveal your word</small>'}</button>
  <p class="center">Trade hints out loud. Keep your word and your suspicions to yourself. <b id="clock"></b></p>`:player(s.me).submitted?'<h2>Vote submitted</h2><p>Waiting for the others.</p>':ballot()}
@@ -236,9 +239,9 @@ function render(action=''){
   $('.picker .grid').scrollTop=grid
   if(action)saveDraft()
  }
- if(!changed&&caret&&$('#custom')){
-  $('#custom').focus({preventScroll:true})
-  $('#custom').setSelectionRange(...caret)
+ if(!changed&&caret&&$('#'+field.id)){
+  $('#'+field.id).focus({preventScroll:true})
+  $('#'+field.id).setSelectionRange(...caret)
  }
  if(!changed&&focus)main.querySelector('[data-a="'+CSS.escape(focus)+'"]')?.focus({preventScroll:true})
  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -252,11 +255,11 @@ function render(action=''){
  lastScreen=screen;lastWord=reveal
 }
 main.oninput=e=>{
- let id=e.target.id
+ let id=e.target.name||e.target.id
  if(id==='name')localStorage.pairanoiaName=e.target.value
  if(id==='code')code=e.target.value.toUpperCase().trim()
  if(id==='limit'&&$('#boostRow'))$('#boostRow').hidden=e.target.value==='Unlimited'
- if(['boost','mode','topic','custom','needed','seconds','limit'].includes(id))settings[id]=e.target.value
+ if(['multiplier','mode','topic','custom','needed','seconds','limit'].includes(id))settings[id]=e.target.value
  if($('#summaryText'))$('#summaryText').textContent=summaryText()
  if(id==='topic')$('#customLabel').style.display=settings.topic==='Custom'?'':'none'
 }
@@ -269,9 +272,9 @@ document.addEventListener('click',async e=>{
  <p><b>1. Find your word.</b> Everyone sees the same 16 choices from a pool of 24. Tap to see your secret word. One person may share it with you.</p>
  <p><b>2. Give a hint out loud.</b> Help your partner recognize you without giving away your word or naming your team.</p>
  <p><b>3. Vote privately.</b> Pick your partner or claim solo. Group everyone else into pairs or solos and give each group a different word from the board. Use every player once. Everyone still playing must vote.</p>
- <h3>Scoring</h3><p><b>+2</b> Both partners correct, or correctly solo<br><b>+1</b> Only you found your partner<br><b>0</b> Wrong pick or exposed</p>
- <p>Only a correct personal pick makes your other guesses count. Outsiders must match the entire team and its word to expose it. Exposure gives everyone on that team zero, even with correct picks.</p>
- <p>${s?.ids.length||s?.round?'This match needs '+s.needed+' exact '+(s.needed===1?'vote':'votes')+'.':'The host chooses one or two exact votes. Two is the default.'} The final round pays 1× by default or 1.5× if selected. Highest total wins. Tied leaders share the win. Only players dealt into every round qualify in fixed matches.</p>
+ <h3>Scoring</h3><p><b>+2</b> Both partners correct, or correctly solo<br><b>+1</b> Only you found your partner<br><b>+0</b> Wrong pick or exposed</p>
+ <p>Only a correct personal pick makes your other guesses count. Outsiders must match the entire team and its word to expose it. Exposure gives everyone on that team +0, even with correct picks.</p>
+ <p>${s?.ids.length||s?.round?'Exposure requires '+exposure(s.needed)+'.':'The host chooses 1 valid vote or 2+ valid votes to expose a team.'} The final round defaults to 1×. The host can enter a different multiplier before the match starts. Highest total wins. Tied leaders share the win. Only players dealt into every round qualify in fixed matches.</p>
  <details><summary>Team sizes</summary><p>With 3–4 players the host can set team sizes or keep them random. Larger groups play in pairs with one solo if odd. If someone leaves mid-round, include them in your guesses.</p></details>`)
  case 'show':join=true;home();return
  case 'back':if(busy)return;code='';join=false;home();return
@@ -288,7 +291,15 @@ document.addEventListener('click',async e=>{
  case 'menu':return pop('<h2>Room</h2>'+(s.host===s.me&&['Discussion','Voting'].includes(s.phase)?btn('cancel','Cancel round','danger'):'')+roster(true,true)+(s.me===s.host?(!s.ids.length?btn('reset','Reset match'):'')+btn('close','Close lobby','danger'):'')+btn('leave','Leave room'))
  case 'disconnect':offline=false;return leave()
  case 'leave':dialog.close();return send('leave')
- case 'start':return send(op,{boost:s.round?!!s.boost:($('#limit').value!=='Unlimited'&&$('#boost')?.value==='1.5× points'),mode:$('#mode')?.value,roster:s.players.filter(p=>!p.left).length,topic:$('#topic').value,needed:s.round?s.needed:+$('#needed').value,seconds:+$('#seconds').value||0,limit:+$('#limit').value||0,custom:$('#custom').value})
+ case 'start':{
+  const multiplier=s.round?factor():$('#limit').value==='Unlimited'?1:enteredFactor()
+  if(!(multiplier>0&&Number.isSafeInteger(Math.round(multiplier*200))&&Number(multiplier.toFixed(2))===multiplier)){
+   $('.setup').open=true
+   $('#multiplier').focus()
+   return notice('Enter a positive multiplier with up to two decimals.')
+  }
+  return send(op,{multiplier,mode:$('#mode')?.value,roster:s.players.filter(p=>!p.left).length,topic:$('#topic').value,needed:s.round?s.needed:+$('input[name=needed]:checked').value,seconds:+$('#seconds').value||0,limit:+$('#limit').value||0,custom:$('#custom').value})
+ }
  case 'reveal':if(offline)return notice('Reconnect to reveal');reveal=!reveal;break
  case 'pick':partner=id;break
  case 'change':reset();break
