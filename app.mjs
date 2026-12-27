@@ -1,6 +1,6 @@
 import {layouts,remaining} from './layouts.mjs'
 import api from './config.mjs'
-import {topics,packs} from './deck.mjs?v=topics14'
+import {topics,packs} from './deck.mjs?v=topics15'
 const $=q=>document.querySelector(q),main=$('main'),dialog=$('dialog'),invite=location.hash.slice(1).toUpperCase()
 let code=invite||localStorage.pairanoiaRoom||'',key=localStorage['pairanoia-'+code],s,busy=null,offline=false,join=!!invite,reveal=false,partner,groups=[],pending=[],timer,settings={},delta=0
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
