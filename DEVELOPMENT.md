@@ -24,3 +24,13 @@ Version 1 rooms retain the original engine for cached clients. New matches use v
 ## Verification
 
 Run npm test for the engine including exhaustive small fixed-layout ballots. Run npm run e2e and node small.cjs and node tray.cjs against npm run dev for integration and browser tests. The seeded simulation samples full independent random partitions for both assignments and ballots, 10,000 rounds per size. It reports counts of individual point outcomes. This is a mathematical model, not human playtesting.
+
+## Match balance and stress tests
+
+Standard scoring is the default. A host may choose a 1.5× final before a fixed match. It scales every final-round change including penalties. Only players dealt into every round qualify to win a fixed match. Guests still earn points. Random is recommended for 3–4 players because fixed layouts can reveal other teams by elimination, especially all-solo rounds.
+
+- npm test includes 216 full matches across 3–20 seats with an independent scoring check.
+- Run node load.mjs against a fresh local Worker on port 8787. It uses 21 of the 30 create/join requests allowed per minute per IP. Allow a minute between runs including other integration tests.
+- Run node balance.mjs 3000 for seeded simulations. Columns give seats, strategy, rule, fraction entering the finale with a gap below the maximum swing, fraction where no prior leader wins, tie rate, focal player's win share splitting ties and mean final gap.
+
+In 3,000 eight-seat simulations the higher-skill player earned 30.9% of wins with standard scoring and 31.1% with the boost. The pre-finale gap was under one round’s maximum swing in 85.3% and 97.1% respectively. The mean final gap increased from 2.11 to 2.30. These are modeled ballots. A small gap does not guarantee a feasible comeback for a particular deal.

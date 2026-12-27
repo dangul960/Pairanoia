@@ -47,6 +47,9 @@ function deal(s,m,ids){
  check(typeof topic==="string")
  check(!s.round||limit===s.limit,"Reset to change match length")
  check(['Easy','Standard','Challenging'].includes(difficulty)&&[0,60,120,180].includes(seconds)&&[0,3,5,10].includes(limit))
+ const boost=m.boost??(s.round?!!s.boost:false)
+ check(typeof boost==='boolean'&&(!boost||limit>0),'A boosted final needs a fixed match.')
+ check(!s.round||boost===!!s.boost,'Final round settings are locked until reset.')
  let pool=topic==='Random'?Object.keys(topics):Object.hasOwn(packs,topic)?packs[topic]:null
  if(pool)topic=shuffle(pool).find(k=>k!==s.topic)||pool[0]
  let words
@@ -76,22 +79,29 @@ function deal(s,m,ids){
  let players=shuffle(ids)
  s.teams=sizes.map((size,i)=>({ids:players.splice(0,size),word:deck[i]}))
  s.mode=mode;s.dealId=crypto.randomUUID()
- Object.assign(s,{ids,topic,difficulty,limit,seconds,phase:'Discussion',votes:{},result:null})
+ Object.assign(s,{boost,ids,topic,difficulty,limit,seconds,phase:'Discussion',votes:{},result:null})
 }
 function stats(){return {points:0,wins:0,played:0,right:0,hits:0,voided:0,exposed:0,solo:0,soloWins:0,history:[]}}
 function finish(s){
  check(s.phase==='Voting')
  let r=score(s.teams,s.votes)
+ r.weight=s.boost&&s.round+1===s.limit?1.5:1
+ if(r.weight!==1)for(let id of s.ids)r.points[id]*=r.weight
  for(let t of r.teams){
   s.recent=[t.word,...s.recent].slice(0,24)
   for(let id of t.ids){
-   let p=s.players.find(x=>x.id===id),solo=t.ids.length===1,won=r.points[id]===2
+   let p=s.players.find(x=>x.id===id),solo=t.ids.length===1,won=r.points[id]>0
    p.points+=r.points[id];p.played++;p.wins+=+won;p.solo+=+solo;p.soloWins+=+(solo&&won)
    p.right+=+t.correct.includes(id);p.exposed+=+t.exposed
    p.hits+=r.teams.filter(o=>o.by.includes(id)).length
    if(!t.correct.includes(id))p.voided+=s.votes[id]?.groups.length||0
    p.history=[{word:t.word,partner:s.players.find(x=>x.id!==id&&t.ids.includes(x.id))?.name||'Solo'},...p.history].slice(0,5)
   }
+ }
+ if(s.limit&&s.round+1===s.limit){
+  const ranked=s.players.filter(p=>p.played===s.limit)
+  const best=Math.max(...ranked.map(p=>p.points))
+  r.leaders=ranked.filter(p=>p.points===best).map(p=>p.id)
  }
  s.result=r;s.round++;s.phase='Results'
 }
@@ -112,11 +122,16 @@ export function act(s,m,now){
   s.players.push(p);s.host??=p.id
  }
  check(p,'Session unavailable')
+ if(p.left&&op!=='join')return {left:true}
  p.seen=now;p.left=false
  tick(s,now)
  let active=['Discussion','Voting'].includes(s.phase)
  if(!['sync','join'].includes(op)){
-  check(m.rev===s.rev,'State changed. Please retry.')
+  // A host handoff or another player leaving must not discard a ballot.
+  // A deal ID cannot be reused after a cancellation, rematch or new round.
+  if(op==='vote'&&m.dealId!==undefined){
+   check(s.phase==='Voting'&&!!s.dealId&&s.dealId===m.dealId,'Voting has ended for that round.')
+  }else check(m.rev===s.rev,'State changed. Please retry.')
   if(op==='leave'){
    p.left=true
    if(s.host===p.id)s.host=s.players.filter(q=>!q.left).sort((a,b)=>b.seen-a.seen)[0]?.id
@@ -138,8 +153,8 @@ export function act(s,m,now){
     case 'open':check(s.phase==='Discussion');s.phase='Voting';s.until=0;break
     case 'finish':finish(s);break
     case 'cancel':check(active);clearRound(s);break
-    case 'next':check(s.phase==='Results');clearRound(s);break
-    case 'reset':check(!active);clearRound(s);s.round=0;s.limit=0;s.players.forEach(q=>Object.assign(q,stats()));break
+    case 'next':check(s.phase==='Results'&&(!s.limit||s.round<s.limit));clearRound(s);break
+    case 'reset':check(!active);clearRound(s);s.round=0;s.limit=0;s.boost=false;s.players.forEach(q=>Object.assign(q,stats()));break
     case 'remove':check(!active&&s.phase==='Lobby'&&m.id!==p.id&&s.players.some(q=>q.id===m.id));s.players=s.players.filter(q=>q.id!==m.id);break
     case 'close':s.closed=true;break
     default:check(false)
@@ -148,7 +163,7 @@ export function act(s,m,now){
   }
  }
  let {code,phase,round,topic,host,rev,ids,result,until,difficulty,limit,seconds}=s
- return {dealId:s.dealId,mode:s.mode,code,phase,round,topic,host,rev,ids,result,until,difficulty,limit,seconds,now,me:p.id,
+ return {boost:!!s.boost,dealId:s.dealId,mode:s.mode,code,phase,round,topic,host,rev,ids,result,until,difficulty,limit,seconds,now,me:p.id,
  word:phase==='Discussion'?s.teams.find(t=>t.ids.includes(p.id))?.word:undefined,
  players:s.players.map(({key,seen,...q})=>({...q,online:!q.left&&now-seen<15000,submitted:!!s.votes[q.id]}))}
 }

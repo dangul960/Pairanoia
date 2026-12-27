@@ -154,3 +154,57 @@ test('locked phones keep their seats, words and votes across rounds until explic
  a.equal(next.ids.length,3);a(!next.ids.includes(first.ids[2]))
  a(next.ids.includes(first.ids[3]));a.notEqual(first.dealId,next.dealId)
 })
+test('handoff while locking a vote accepts the same deal once, rejects a canceled deal',()=>{
+ const [s,d]=setup(6)
+ d(0,'start',start)
+ const {dealId,rev}=d(0,'open')
+ const ballot={dealId,rev,partner:s.ids[0],groups:[]}
+ const r=d(1,'vote',ballot,40000)
+ a.equal(r.host,r.me);a(r.players[1].submitted)
+ a.throws(()=>d(1,'vote',ballot,40001))
+ d(1,'cancel',{},40002)
+ d(1,'start',start,40003);d(1,'open',{},40004)
+ a.throws(()=>d(1,'vote',{...ballot,rev:s.rev},40005))
+ a.equal(Object.keys(s.votes).length,0)
+})
+test('explicit departure survives stale tabs, rejoin restores the same identity',()=>{
+ const [s,d]=setup(4)
+ const p=d(2,'sync')
+ d(2,'leave')
+ a(d(2,'sync').left)
+ a(!d(0,'start',{...start,roster:3}).ids.includes(p.me))
+ a.equal(d(2,'join').me,p.me)
+ a(!d(2,'sync').word)
+})
+test('a last-round entrant with the top score cannot win by skipping rounds',()=>{
+ const [s,d]=setup(4)
+ const opts={...start,limit:3}
+ for(let i=0;i<2;i++){d(0,'start',opts);d(0,'open');d(0,'finish');d(0,'next')}
+ const guest=d(4,'join')
+ d(0,'start',opts);d(0,'open')
+ const mate=s.teams.find(t=>t.ids.includes(guest.me)).ids.find(x=>x!==guest.me)??guest.me
+ d(4,'vote',{partner:mate,groups:[]})
+ const result=d(0,'finish').result
+ a(s.players[4].points>s.players[0].points)
+ a.deepEqual(result.leaders,s.ids.slice(0,4))
+ a.throws(()=>d(0,'next'))
+ d(0,'reset');a(s.players.every(p=>!p.points&&!p.played))
+})
+test('optional finale locks at match start and applies only once, including fractional penalties',()=>{
+ const [s,d]=setup(3)
+ const opts={...start,limit:3,mode:'1+1+1',boost:true}
+ a.throws(()=>d(0,'start',{...opts,limit:0}))
+ for(let i=0;i<3;i++){
+  if(i)a.throws(()=>d(0,'start',{...opts,boost:false}))
+  d(0,'start',opts);d(0,'open')
+  d(0,'vote',{partner:s.ids[0],groups:[[s.ids[1]]]})
+  d(1,'vote',{partner:s.ids[1],groups:[]})
+  let r=d(0,'finish').result
+  a.deepEqual(s.ids.map(id=>r.points[id]),i===2?[3,-1.5,-3]:[2,-1,-2])
+  a.throws(()=>d(0,'finish'))
+  if(i!==2)d(0,'next')
+ }
+ a.deepEqual(s.players.map(p=>p.points),[7,-3.5,-7])
+ a.deepEqual(s.result.leaders,[s.ids[0]])
+ d(0,'reset');a(!s.boost)
+})

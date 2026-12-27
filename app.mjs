@@ -54,7 +54,7 @@ async function send(op,data={}){
  let action=main.querySelector('[data-a="'+op+'"]')
  if(action){action.disabled=true;action.setAttribute('aria-busy','true')}
  try{
-  let res=await fetch(api,{method:'POST',body:JSON.stringify({v:2,key,code,op,rev:s?.rev,...data}),signal:task.controller.signal})
+  let res=await fetch(api,{method:'POST',body:JSON.stringify({v:2,key,code,op,rev:s?.rev,dealId:s?.dealId,...data}),signal:task.controller.signal})
   let next=await res.json()
   if(busy!==task)return
   if(next.left){leave();return}
@@ -74,9 +74,20 @@ async function send(op,data={}){
  }catch(e){if(busy!==task)return;offline=true;reveal=false;if(s)render();else if(op==='sync'){main.innerHTML='<p>Reconnecting…</p>'+btn('disconnect','Return home')}else home();notice('Connection lost. Check your network.')}
  finally{clearTimeout(timeout);if(busy===task)busy=null;if(action){action.disabled=false;action.removeAttribute('aria-busy')}}
 }
+const guest=p=>!!s.limit&&p.played<s.round
+const standings=()=>s.players.slice().sort((a,b)=>Number(guest(a))-Number(guest(b))||b.points-a.points)
+const roundLabel=()=>s.limit===s.round+1?'Final round'+(s.boost?' · 1.5×':''):'Round '+(s.round+1)+(s.limit?' / '+s.limit:'')
+function race(){
+ if(!s.limit||!s.round||s.round>=s.limit)return ''
+ let ranked=standings().filter(p=>!guest(p)),me=player(s.me)
+ if(guest(me))return '<p class="center">Playing as a guest · Ranked next match</p>'
+ const gap=ranked[0].points-me.points,lead=ranked.length>1?me.points-ranked[1].points:0
+ const status=gap?gap+' behind first':lead?'Leading by '+lead:'Tied for first'
+ return '<p class="center">'+status+' · '+(s.limit===s.round+1?roundLabel()+' next':(s.limit-s.round)+' rounds left')+'</p>'
+}
 function roster(stats=false){
- return s.players.slice().sort((a,b)=>b.points-a.points).map(p=>{
- let status=[p.id===s.me?'You':'',p.id===s.host?'Host':'',p.left?'Left':!p.online?'Away · seat saved':'',s.phase==='Voting'&&p.submitted?'✓ Locked':'',['Discussion','Voting'].includes(s.phase)&&!s.ids.includes(p.id)?'Waiting':''].filter(Boolean).join(' · ')
+ return standings().map(p=>{
+ let status=[guest(p)?'Guest':'',p.id===s.me?'You':'',p.id===s.host?'Host':'',p.left?'Left':!p.online?'Away · seat saved':'',s.phase==='Voting'&&p.submitted?'✓ Locked':'',['Discussion','Voting'].includes(s.phase)&&!s.ids.includes(p.id)?'Waiting':''].filter(Boolean).join(' · ')
  return `<div class="person"><span class="avatar">${esc(Array.from(p.name)[0].toUpperCase())}</span><b>${name(p.id)}<small>${status}</small></b><strong>${p.points} pt</strong>${!stats&&s.phase==='Lobby'&&s.host===s.me&&p.id!==s.me?btn('remove:'+p.id,'Remove','ghost'):''}</div>`+(stats?`<details><summary>${p.played} rounds · ${p.right}/${p.played} correct</summary>Correct guesses ${p.hits} · Invalid guesses ${p.voided} · Times exposed ${p.exposed} · Solo wins ${p.soloWins}/${p.solo}<p>${p.history.map(h=>esc(h.word)+' / '+esc(h.partner)).join('<br>')}</p></details>`:'')
  }).join('')
 }
@@ -87,12 +98,13 @@ function lobby(host){
  let preset=modes.includes(settings.mode)?settings.mode:'Random'
  let end=s.limit&&s.round>=s.limit
  return `<div class="card center"><div class="eyebrow">Lobby code</div><div class="code">${code}</div><div class="row">${btn('copy','Copy invite')+btn('qr','QR code')}</div></div>
- <div class="line"><h3>Players · ${s.players.length}</h3><small>Points</small></div>${roster()}
+ ${race()}<div class="line"><h3>Players · ${count}</h3><small>Points</small></div>${roster()}
  ${host?end?btn('reset','New match','primary'):`<div class="card">${modes.length?select('mode','Team sizes · '+count+' players',modes,preset)+'<small>Random keeps the draw secret. Fixed sizes are public.</small>':''}
  ${select('topic','Topic or pack',['Random','Custom','Wild','Food','Travel',...Object.keys(topics).sort()],settings.topic)}
  <label id="customLabel" ${settings.topic==='Custom'?'':'style="display:none"'}>Words separated by commas<textarea id="custom" maxlength="1500">${esc(settings.custom)}</textarea></label>
  ${select('difficulty','Difficulty',['Easy','Standard','Challenging'],settings.difficulty||'Standard')}
  <div class="row">${select('seconds','Hint timer',['Off',60,120,180],settings.seconds)+select('limit','Rounds',s.round?[s.limit||'Unlimited']:['Unlimited',3,5,10],s.round?s.limit||'Unlimited':settings.limit||5)}</div>
+ ${s.round?(s.boost?'<p>Final round · 1.5× points</p>':''):'<div id="boostRow" '+(settings.limit==='Unlimited'?'hidden':'')+'>'+select('boost','Final round',['Standard','1.5× points'],settings.boost)+'<small>1.5× multiplies every final score, including penalties.</small></div>'}
  ${btn('start','Start round '+(s.round+1),'primary',s.players.filter(p=>!p.left).length<3)}<small>3+ players. Locking your phone keeps your seat. Remove anyone who’s done playing.</small></div>`:'<p class="center">Waiting for the host to start.</p>'}`
 }
 function ballot(){
@@ -118,20 +130,20 @@ function ballot(){
  </div><section class="picker">
  <div class="line"><b aria-live="polite">${prompt}</b>${!first&&pending.length&&limits.solo?btn('solo','Mark solo','solo'):''}</div>
  <div class="grid">${dock}</div>
- <div class="actions">${first?(soloOK?btn('pick:'+s.me,'I have no partner','primary'):'')+btn('abstain','Abstain (−2)','ghost'):btn('submit','Lock ballot','primary',!!pending.length||offline)}</div>
+ <div class="actions">${first?(soloOK?btn('pick:'+s.me,'I have no partner','primary'):'')+btn('abstain',s.boost&&s.round+1===s.limit?'Abstain (−3)':'Abstain (−2)','ghost'):btn('submit','Lock ballot','primary',!!pending.length||offline)}</div>
  </section>`
 }
 const signed=x=>x>0?'+'+x:String(x)
 function results(host){
  let r=s.result,end=s.limit&&s.round>=s.limit
- let entrants=s.players.filter(p=>p.played),top=Math.max(...entrants.map(p=>p.points))
- let leaders=entrants.filter(p=>p.points===top).map(p=>p.id)
+ let entrants=s.players.filter(p=>p.played&&!guest(p)),top=Math.max(...entrants.map(p=>p.points))
+ let leaders=r.leaders??entrants.filter(p=>p.points===top).map(p=>p.id)
  let mine=r.points[s.me]
- let title=end?(leaders.length>1?'Tie · ':'Winner · ')+names(leaders):mine===undefined?'Round results':signed(mine)+' points for you'
- return `<div class="center"><div class="eyebrow">${end?'Match complete':'Round '+s.round}</div><h2>${title}</h2><small>Teams · ${r.teams.map(t=>t.ids.length).join(' + ')}</small>${btn('skip','Skip reveal','ghost')}</div>`+
- r.teams.map((t,i)=>`<div class="card reveal ${r.points[t.ids[0]]===2?'win':''}" ><div class="eyebrow">${esc(t.word)}</div><h3>${names(t.ids)}${t.ids.length===1?' · Solo':''}</h3>
+ let title=end?(!leaders.length?'No full-match players':(leaders.length>1?'Tie · ':'Winner · ')+names(leaders)):mine===undefined?'Round results':signed(mine)+(Math.abs(mine)===1?' point':' points')+' for you'
+ return `<div class="center"><div class="eyebrow">${end?'Match complete':'Round '+s.round}</div><h2>${title}</h2>${end&&mine!==undefined?'<p>Final round · '+signed(mine)+(r.weight===1.5?' (1.5×)':'')+'</p>':race()}<small>Teams · ${r.teams.map(t=>t.ids.length).join(' + ')}</small>${btn('skip','Skip reveal','ghost')}</div>`+
+ r.teams.map((t,i)=>`<div class="card reveal ${r.points[t.ids[0]]>0?'win':''}" ><div class="eyebrow">${esc(t.word)}</div><h3>${names(t.ids)}${t.ids.length===1?' · Solo':''}</h3>
  ${t.ids.map(id=>{let v=r.votes[id],ok=t.correct.includes(id),delta=r.points[id]
- let why=delta===-2?'Missed pick':delta===-1?'Exposed':delta===0?'Partner missed':'Hidden'
+ let why=!ok?'Missed pick':delta<0?'Exposed':delta===0?'Partner missed':'Hidden'
  return `<div class="line"><b>${name(id)} · ${why}</b><strong>${signed(delta)}</strong></div><p>${ok?'✓':'✕'} ${!v?'No ballot':!v.partner?'Abstained':v.partner===id?'Picked solo':'Picked '+name(v.partner)}<br><small>${v?.groups.length?(ok?'Guesses':'Invalidated')+' · '+v.groups.map(names).join(' / '):''}</small></p>`}).join('')}
  <b>${t.exposed?'Exposed by '+t.by.map(name).join(', '):t.by.length?'Still hidden · Only '+t.by.map(name).join(', ')+' guessed correctly':'No valid guesses against this team'}</b></div>`).join('')+
  '<h3>Leaderboard</h3>'+roster(true)+btn('share','Share scores')+(host?btn(end?'reset':'next',end?'New match':'Back to lobby','primary'):'')
@@ -144,8 +156,8 @@ function render(action=''){
  const changed=screen!==lastScreen,board=$('.board')?.scrollTop||0,grid=$('.picker .grid')?.scrollTop||0
  const focus=document.activeElement?.dataset?.a
  const locked=s.players.filter(p=>p.submitted).length+' / '+s.ids.length+' locked'
- let body=choosing?`<div class="line voteTitle"><b>${esc(s.topic)} · Round ${s.round+1}</b><small>${locked}</small></div>${ballot()}`:s.phase==='Lobby'?lobby(host):s.phase==='Results'?results(host):`
- <div class="center"><div class="eyebrow">Round ${s.round+1} · ${s.phase}</div><h2>${esc(s.topic)}</h2><small>${s.ids.length<=4?(s.mode==='Random'?'Secret team sizes':'Teams · '+s.mode)+' · ':''}${threshold(s.ids.length)===2?'Two valid voters':'One valid voter'} to expose a team</small></div>
+ let body=choosing?`<div class="line voteTitle"><b>${esc(s.topic)} · ${roundLabel()}</b><small>${locked}</small></div>${ballot()}`:s.phase==='Lobby'?lobby(host):s.phase==='Results'?results(host):`
+ <div class="center"><div class="eyebrow">${roundLabel()} · ${s.phase}</div><h2>${esc(s.topic)}</h2><small>${s.ids.length<=4?(s.mode==='Random'?'Secret team sizes':'Teams · '+s.mode)+' · ':''}${threshold(s.ids.length)===2?'Two valid voters':'One valid voter'} to expose a team</small></div>
  ${!playing?'<p>You’ll play next round.</p>':s.phase==='Discussion'?`
  <button class="secret" data-a="reveal">${reveal?'<small>Your word</small><strong>'+esc(s.word)+'</strong><small>Tap to hide</small>':'<img src="eyes.svg" alt=""><small>Tap to reveal your word</small>'}</button>
  <p class="center">Trade hints out loud. Keep your word and your suspicions to yourself. <b id="clock"></b></p>`:player(s.me).submitted?'<h2>Ballot locked</h2><p>Waiting for the others.</p>':ballot()}
@@ -174,7 +186,8 @@ main.oninput=e=>{
  let id=e.target.id
  if(id==='name')localStorage.pairanoiaName=e.target.value
  if(id==='code')code=e.target.value.toUpperCase().trim()
- if(['mode','topic','custom','difficulty','seconds','limit'].includes(id))settings[id]=e.target.value
+ if(id==='limit'&&$('#boostRow'))$('#boostRow').hidden=e.target.value==='Unlimited'
+ if(['boost','mode','topic','custom','difficulty','seconds','limit'].includes(id))settings[id]=e.target.value
  if(id==='topic')$('#customLabel').style.display=settings.topic==='Custom'?'':'none'
 }
 document.addEventListener('click',async e=>{
@@ -182,7 +195,7 @@ document.addEventListener('click',async e=>{
  if(!a||busy?.op==='vote')return
  let [op,id]=a.split(':')
  switch(op){
- case 'rules':return pop('<h2>How to play</h2><p>Pairs share a word. Each solo has a unique word. With 3–4 players, the host can choose team sizes or draw them secretly. Larger groups have one solo if odd.</p><p>Give hints aloud without saying the word, announcing a pair or coordinating guesses. Pick your partner or claim solo, then guess other teams without reusing players.</p><h3>One score per round</h3><p><b>+2</b> · Both correct and hidden, or a correct hidden solo<br><b>0</b> · You were right and hidden, but your partner missed<br><b>−1</b> · You were right but exposed<br><b>−2</b> · Wrong, abstained or missing</p><p>Only correct personal picks validate opposing guesses. Exact matches expose a team with one voter at 3–5 players or two distinct voters at 6+. Exposure never cancels a valid guess.</p><p>Highest total wins. Tied leaders share the win.</p>')
+ case 'rules':return pop('<h2>How to play</h2><p>Pairs share a word. Each solo has a unique word. With 3–4 players, the host can choose team sizes or draw them secretly. Larger groups have one solo if odd.</p><p>Give hints aloud without saying the word, announcing a pair or coordinating guesses. Pick your partner or claim solo, then guess other teams without reusing players.</p><h3>One score per round</h3><p><b>+2</b> · Both correct and hidden, or a correct hidden solo<br><b>0</b> · You were right and hidden, but your partner missed<br><b>−1</b> · You were right but exposed<br><b>−2</b> · Wrong, abstained or missing</p><p>Only correct personal picks validate opposing guesses. Exact matches expose a team with one voter at 3–5 players or two distinct voters at 6+. Exposure never cancels a valid guess.</p><p>Highest total wins. Tied leaders share the win. In fixed matches, only players dealt into every round can win. Guests can play and score. The optional 1.5× final multiplies rewards and penalties alike.</p>')
  case 'show':join=true;home();return
  case 'back':if(busy)return;code='';join=false;home();return
  case 'join':case 'create':
@@ -191,24 +204,24 @@ document.addEventListener('click',async e=>{
   key=(op==='join'&&localStorage['pairanoia-'+code])||crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')
   return send(op,{name:$('#name').value})
  case 'copy':case 'share':{
-  let text=op==='copy'?location.href:'Pairanoia · '+s.round+' rounds\n'+s.players.slice().sort((a,b)=>b.points-a.points).map(p=>p.name+' · '+p.points).join('\n')
+  let text=op==='copy'?location.href:'Pairanoia · '+s.round+' rounds\n'+standings().map(p=>p.name+(guest(p)?' (guest)':'')+' · '+p.points).join('\n')
   try{await navigator.clipboard.writeText(text);notice('Copied')}catch{prompt('Copy',text)}return}
  case 'qr':pop('<h2>Scan to join</h2><canvas></canvas>');return window.qr.toCanvas($('canvas'),location.href,{width:254})
  case 'menu':return pop('<h2>Room</h2>'+(s.phase==='Voting'&&s.host===s.me?btn('finish','Close voting')+btn('cancel','Cancel round','danger'):'')+roster(true)+(s.me===s.host?(!s.ids.length?btn('reset','Reset match'):'')+btn('close','Close lobby','danger'):'')+btn('leave','Leave room'))
  case 'disconnect':offline=false;return leave()
  case 'leave':dialog.close();return send('leave')
- case 'start':return send(op,{mode:$('#mode')?.value,roster:s.players.filter(p=>!p.left).length,topic:$('#topic').value,difficulty:$('#difficulty').value,seconds:+$('#seconds').value||0,limit:+$('#limit').value||0,custom:$('#custom').value})
+ case 'start':return send(op,{boost:s.round?!!s.boost:($('#limit').value!=='Unlimited'&&$('#boost')?.value==='1.5× points'),mode:$('#mode')?.value,roster:s.players.filter(p=>!p.left).length,topic:$('#topic').value,difficulty:$('#difficulty').value,seconds:+$('#seconds').value||0,limit:+$('#limit').value||0,custom:$('#custom').value})
  case 'reveal':if(offline)return notice('Reconnect to reveal');reveal=!reveal;break
  case 'pick':partner=id;break
  case 'change':reset();break
  case 'add':if(!remaining(s.ids.length,s.mode,partner===s.me?1:2,groups).pair)groups.push([id]);else if(pending.includes(id))pending=[];else if(pending.length){groups.push([...pending,id]);pending=[]}else pending=[id];break
  case 'solo':groups.push(pending);pending=[];break
  case 'undo':groups.splice(+id,1);break
- case 'abstain':if(confirm('Abstain for −2 points?'))send('vote',{partner:null,groups:[]});return
+ case 'abstain':if(confirm('Abstain and take the missed-pick penalty?'))send('vote',{partner:null,groups:[]});return
  case 'submit':if(confirm('Lock this ballot permanently?'))send('vote',{partner,groups});return
  case 'skip':document.getAnimations().forEach(a=>a.finish());return
  case 'remove':case 'close':case 'reset':case 'cancel':case 'finish':
-  if(!confirm(({remove:'Remove this player and their score?',close:'Close the lobby for everyone?',reset:'Clear scores and statistics for a new match?',cancel:'Discard this round without scoring?',finish:'Close now? Missing ballots score −2.'})[op]))return
+  if(!confirm(({remove:'Remove this player and their score?',close:'Close the lobby for everyone?',reset:'Clear scores and statistics for a new match?',cancel:'Discard this round without scoring?',finish:'Close now? Missing ballots take the missed-pick penalty.'})[op]))return
   dialog.close();return send(op,{id})
  default:return send(op)
  }

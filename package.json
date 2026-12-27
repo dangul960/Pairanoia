@@ -4,7 +4,7 @@
   "description": "",
   "main": "worker.mjs",
   "scripts": {
-    "test": "node --test test.mjs",
+    "test": "node --test test.mjs && node battle.mjs",
     "dev": "node build.mjs && wrangler dev --local",
     "deploy": "node build.mjs && wrangler deploy",
     "build": "node build.mjs",
