@@ -3,7 +3,31 @@ import {act as v2} from './engine.mjs'
 import {init,act,random,watch} from './rounds.mjs'
 const cors={'Access-Control-Allow-Origin':'https://dangul960.github.io','Cache-Control':'no-store','Access-Control-Allow-Headers':'content-type','Access-Control-Allow-Methods':'POST, OPTIONS'}
 const reply=data=>Response.json(data,{headers:cors})
+// Serve the local clip with single byte ranges for iOS playback and scrubbing.
+async function demo(req,env,url){
+ const mp4=url.pathname==='/demo.mp4'
+ const asset=await env.ASSETS.fetch(new URL(mp4?'/round-demo.mp4':'/round-demo.webm',url).href)
+ if(!asset.ok)return asset
+ const headers=new Headers({'Content-Type':mp4?'video/mp4':'video/webm','Accept-Ranges':'bytes','Cache-Control':'public, max-age=86400'})
+ const size=Number(asset.headers.get('content-length'))
+ if(size)headers.set('Content-Length',String(size))
+ if(req.method==='HEAD')return new Response(null,{headers})
+ const range=/^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range')||'')
+ if(!range||(!range[1]&&!range[2]))return new Response(asset.body,{headers})
+ const data=await asset.arrayBuffer(),n=data.byteLength
+ const start=range[1]?Number(range[1]):Math.max(0,n-Number(range[2]))
+ const end=range[1]&&range[2]?Math.min(n-1,Number(range[2])):n-1
+ if(start>end||start>=n)return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+n}})
+ headers.set('Content-Range','bytes '+start+'-'+end+'/'+n)
+ headers.set('Content-Length',String(end-start+1))
+ return new Response(data.slice(start,end+1),{status:206,headers})
+}
 export default {async fetch(req,env){
+ if(req.method==='GET'||req.method==='HEAD'){
+  const url=new URL(req.url)
+  if(['/demo.mp4','/demo.webm'].includes(url.pathname))return demo(req,env,url)
+  if(['/Pairanoia','/Pairanoia/','/Pairanoia/index.html'].includes(url.pathname))return Response.redirect('https://pairanoia.app/'+url.search,302)
+ }
  if(req.method==='OPTIONS')return new Response(null,{headers:cors})
  if(req.method!=='POST'||!(+req.headers.get('content-length')<=8192))return reply({error:'Invalid request'})
  let m=await req.json().catch(()=>null)

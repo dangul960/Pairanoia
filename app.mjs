@@ -1,5 +1,5 @@
 import {layouts,remaining} from './layouts.mjs'
-import api from './config.mjs'
+import api,{homeURL} from './config.mjs?v=home16'
 import {topics,packs} from './deck.mjs?v=topics15'
 const $=q=>document.querySelector(q),main=$('main'),dialog=$('dialog'),invite=location.hash.slice(1).toUpperCase()
 let code=invite||localStorage.pairanoiaRoom||'',key=localStorage['pairanoia-'+code],s,busy=null,offline=false,join=!!invite,reveal=false,partner,groups=[],pending=[],timer,settings={},delta=0
@@ -130,7 +130,8 @@ document.addEventListener('fullscreenchange',()=>document.querySelectorAll('[dat
 let installPrompt
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e})
 const installButton=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone?'':btn('install','Add to Home Screen','ghost')
-const displayURL=()=>location.origin+location.pathname+'?tv='+code
+const inviteURL=id=>homeURL+'#'+encodeURIComponent(id)
+const displayURL=()=>homeURL+'?tv='+encodeURIComponent(code)
 async function shareText(text,title='Pairanoia'){
  if(navigator.share){
   try{await navigator.share({title,...(text.startsWith('https://')?{url:text}:{text})});return}
@@ -163,7 +164,7 @@ function startTV(){
     const grid=board&&phase!=='Results'?'<div class="tiles">'+board.map(w=>'<span>'+esc(w)+'</span>').join('')+'</div>':''
     const results=teams?'<div class="tvTeams">'+teams.map(t=>'<div class="card"><b>'+esc(t.word)+'</b> · '+(t.exposed?'Exposed':'Hidden')+t.members.map(m=>'<div>'+esc(m.name)+' · '+signed(m.score)+'</div>').join('')+'</div>').join('')+'</div>':''
     $('#broadcast').innerHTML='<div class="eyebrow">'+esc(tv)+' · '+phase+(phase==='Voting'?' · '+voted+' / '+total+' voted':'')+' <b id="tvTimer"></b></div><h2>'+header+'</h2>'+grid+results+(phase==='Lobby'?'<canvas></canvas>':'')+'<div class="tvScores">'+sorted.map(q=>'<span>'+esc(q.name)+' · '+q.points+(limit&&q.played<round?' (guest)':'')+'</span>').join('')+'</div>'
-    if(phase==='Lobby')window.qr.toCanvas($('#broadcast canvas'),location.origin+location.pathname+'#'+tv,{width:200})
+    if(phase==='Lobby')window.qr.toCanvas($('#broadcast canvas'),inviteURL(tv),{width:200})
     last=fingerprint
    }
   }catch{last='';$('#broadcast').textContent='Reconnecting…'}
@@ -256,7 +257,7 @@ async function send(op,data={}){
   if(transition){lastScreen='';reset();dialog.close();scrollTo(0,0)}
   code=next.code;localStorage.pairanoiaRoom=code;localStorage['pairanoia-'+code]=key
   if(op==='join')sessionStorage.removeItem('joining-'+code)
-  if(location.hash!=='#'+code)history.replaceState(null,'',location.pathname+'#'+code)
+  if(location.hash!=='#'+code||location.search)history.replaceState(null,'',location.pathname+'#'+code)
   delta=next.now-Date.now()
   if(offline)reveal=false
   let redraw=offline||transition||next.rev!==s.rev||JSON.stringify(next.players)!==JSON.stringify(s.players)
@@ -462,7 +463,7 @@ document.addEventListener('click',async e=>{
  case 'sendTV':return shareText(displayURL(),'Pairanoia table display')
  case 'openTV':return window.open(displayURL(),'_blank','noopener')
  case 'exitTV':return location.replace(location.pathname)
- case 'invite':return shareText(location.href,'Join Pairanoia')
+ case 'invite':return shareText(inviteURL(code),'Join Pairanoia')
  case 'reroll':return send('reroll')
  case 'rematch':
   if(confirm('Start a rematch with the same settings? Scores will reset.'))return send('rematch')
@@ -471,9 +472,8 @@ document.addEventListener('click',async e=>{
  case 'rules':return pop(`<h2>How to play</h2>
  <div class="demoPlayer">
  <video id="demo" aria-label="A five-player example round with on-screen instructions" playsinline muted preload="auto" poster="round-preview.jpg?v=cast10" width="800" height="940">
- ${['pairanoia.dguller24.workers.dev','pairanoia.app'].includes(location.hostname) ? `
- <source src="https://dangul960.github.io/Pairanoia/round-demo.mp4?v=cast10" type="video/mp4">
- <source src="https://dangul960.github.io/Pairanoia/round-demo.webm?v=cast10" type="video/webm">` : ''}
+ <source src="demo.mp4?v=home16" type="video/mp4">
+ <source src="demo.webm?v=home16" type="video/webm">
  <source src="round-demo.mp4?v=cast10" type="video/mp4">
  <source src="round-demo.webm?v=cast10" type="video/webm">
  </video>
@@ -500,10 +500,10 @@ document.addEventListener('click',async e=>{
   if(op==='join')sessionStorage['joining-'+code]=key
   return send(op,{name:$('#name').value})
  case 'copy':case 'share':{
-  let text=op==='copy'?location.href:'Pairanoia · '+s.round+' rounds\n'+standings().map(p=>p.name+(guest(p)?' (guest)':'')+' · '+p.points).join('\n')
+  let text=op==='copy'?inviteURL(code):'Pairanoia · '+s.round+' rounds\n'+standings().map(p=>p.name+(guest(p)?' (guest)':'')+' · '+p.points).join('\n')
   if(op==='share')return shareText(text)
   try{await navigator.clipboard.writeText(text);notice('Copied')}catch{prompt('Copy',text)}return}
- case 'qr':pop('<h2>Scan to join</h2><canvas></canvas>');return window.qr.toCanvas($('canvas'),location.href,{width:254})
+ case 'qr':pop('<h2>Scan to join</h2><canvas></canvas>');return window.qr.toCanvas($('canvas'),inviteURL(code),{width:254})
  case 'menu':for(const key of expanded)if(key.startsWith('room-'))expanded.delete(key);return pop('<h2>Room</h2>'+btn('display','Table display','ghost')+fullButton()+(s.host===s.me&&['Discussion','Voting'].includes(s.phase)?btn('cancel','Cancel round','danger'):'')+roster(true,true)+(s.me===s.host?(!s.ids.length?btn('reset','Reset match'):'')+btn('close','Close lobby','danger'):'')+btn('leave','Leave room'))
  case 'disconnect':offline=false;return leave()
  case 'leave':dialog.close();return send('leave')
