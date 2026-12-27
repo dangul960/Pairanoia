@@ -358,9 +358,9 @@ document.addEventListener('click',async e=>{
  switch(op){
  case 'rules':return pop(`<h2>How to play</h2>
  <div class="demoPlayer">
- <video id="demo" aria-label="A five-player example round with on-screen instructions" playsinline muted preload="none" poster="round-preview.jpg?v=cast9" width="800" height="940">
- <source src="round-demo.mp4?v=cast9" type="video/mp4">
- <source src="round-demo.webm?v=cast9" type="video/webm">
+ <video id="demo" aria-label="A five-player example round with on-screen instructions" playsinline muted preload="none" poster="round-preview.jpg?v=cast10" width="800" height="940">
+ <source src="round-demo.mp4?v=cast10" type="video/mp4">
+ <source src="round-demo.webm?v=cast10" type="video/webm">
  </video>
  <div id="demoBar"><button id="demoPlay" type="button" aria-controls="demo" aria-label="Play"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path class="start" d="M6 3L21 12 6 21Z"/><path class="pause" d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg></button>
  <button id="demoReplay" type="button" aria-controls="demo" aria-label="Replay"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a8.2 8.2 0 1 1 1 7M4 4v6h6"/></svg></button><input type="range" id="demoSeek" min="0" max="53" value="0" step="0.1" aria-label="Demo playback position in seconds"><small id="demoTime">0:00 / 0:53</small></div>
