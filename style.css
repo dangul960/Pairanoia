@@ -73,3 +73,26 @@ dialog article p{line-height:1.6}
 .players{margin:22px 0 8px}
 .players h3{margin:0;flex:none}
 .players small{text-align:right;font-size:12px}
+
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:10px 0 14px}
+.tiles>*{display:grid;place-items:center;min-height:clamp(44px,6.2svh,58px);border-radius:11px;margin:0;padding:5px 2px;overflow-wrap:anywhere;line-height:1.17;text-align:center;font-size:clamp(11px,3.25vw,15px);font-weight:600}
+.tiles span,.tiles button:disabled{background:#ffffff09;border:1px solid #ffffff12}
+.tiles button:disabled{opacity:.72}
+.tiles button.selected{background:#dfc5ff}
+button.secret{height:140px;min-height:140px;margin:12px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border-radius:22px;overflow:hidden}
+.secret img{width:90px}.secret strong{margin:0;font-size:clamp(21px,6vw,30px);line-height:1.08}
+.board .own{height:auto;min-height:42px}.draft{padding:10px;background:#50366e;border-radius:12px;overflow-wrap:anywhere}
+.slot.team{margin-top:6px;padding:5px 10px;min-height:46px}.slot.team b{flex:1}.slot.team span{color:#dec4ff;font-size:14px}
+.flipHint{font-size:14px;margin:12px auto}
+button.flip{display:block;text-align:left;margin:10px 0;padding:15px 18px;overflow-wrap:anywhere;line-height:1.5}
+.flip .line{min-height:30px}.flip strong{font-size:21px;color:#e1c9ff}
+.flip small,.ballotBack,.ballotBack span{display:block;font-weight:450}
+.flip small{margin-top:5px}.ballotBack{border-top:1px solid #ffffff22;padding:10px 0 3px;margin-top:6px}
+.ballotBack span{font-size:14px;margin-top:5px}.caught .eyebrow{color:#ffb8c6}
+.board .tiles{margin:6px 0}.board .line{height:auto;min-height:42px}
+@media(max-height:735px){.picker .grid{max-height:20dvh}.picker .line{min-height:42px}.board .tiles>*{min-height:42px}.voting header button{margin:0}}
+.tiles .long{font-size:clamp(10px,2.83vw,13px);letter-spacing:-.25px;hyphens:auto}
+.tiles>*{text-wrap:balance}
+@media (prefers-reduced-motion:no-preference){
+ .tiles button,.grid button{transition:background .18s ease,color .18s ease,transform .16s ease,opacity .18s ease}
+}

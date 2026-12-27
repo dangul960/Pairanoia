@@ -4,11 +4,11 @@
   "description": "",
   "main": "worker.mjs",
   "scripts": {
-    "test": "node --test test.mjs && node battle.mjs",
+    "test": "node board.test.mjs && node --test test.mjs && node battle.mjs",
     "dev": "node build.mjs && wrangler dev --local",
     "deploy": "node build.mjs && wrangler deploy",
     "build": "node build.mjs",
-    "e2e": "node integration.mjs && node e2e.cjs"
+    "e2e": "node board.cjs"
   },
   "repository": {
     "type": "git",
