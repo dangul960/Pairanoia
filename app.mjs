@@ -456,16 +456,14 @@ function playPodium(root){
 }
 function finalScreen(host){
  const leaders=leadersNow(),entrants=s.players.filter(p=>p.played&&!guest(p))
- const title=!leaders.length?'No full-match players':(leaders.length>1?'Tie · ':'Winner · ')+names(leaders)
- const tiedOnPoints=entrants.some(p=>!leaders.includes(p.id)&&p.points===player(leaders[0])?.points)
- return `<div class="center finaleHead"><div class="eyebrow">Match complete</div><h2>${title}</h2>${tiedOnPoints?'<p>Won on the tiebreak: most teams exposed.</p>':''}</div>
+ return `<div class="center finaleHead"><div class="eyebrow">Match complete</div>${leaders.length?'':'<h2>No full-match players</h2>'}</div>
  ${podium(entrants)}
  <h3>Final leaderboard</h3><div class="board-list">${roster(true)}</div>
  ${awards()}
  <div class="finaleActions">${btn('share','Share scores')+controls(host)}${btn('recap','Back to last round','ghost')}</div>`
 }
 function playFinale(){
- popIn($('.finaleHead h2'),1500)
+ popIn($('.finaleHead .eyebrow'),200)
  playPodium(main)
  const rows=main.querySelectorAll('.board-list .person')
  enter(rows,{delay:1700,step:90,y:22})
