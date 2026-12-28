@@ -41,6 +41,10 @@ export function score(teams,votes,needed=2){
  return {teams:outcomes,votes,points,needed}
 }
 export {packs}
+export const SEMI=1.5,FINAL=2
+const validFactor=x=>typeof x==='number'&&x>0&&Number.isSafeInteger(Math.round(x*200))&&Number(x.toFixed(2))===x
+// Points first, then the number of teams you helped expose. Equal on both is a tie.
+export const rank=(a,b)=>b.points-a.points||b.hits-a.hits
 function deal(s,m,ids){
  let {topic,custom,seconds,limit}=m
  check(typeof topic==="string")
@@ -48,11 +52,13 @@ function deal(s,m,ids){
  check([0,60,120,180].includes(seconds)&&[0,3,5,10].includes(limit))
  const needed=m.needed??(s.round?s.needed:2)
  check([1,2].includes(needed)&&(!s.round||needed===s.needed),'Exposure settings are locked until reset.')
- const locked=s.multiplier??(s.boost?1.5:1)
- const multiplier=m.multiplier??(s.round?locked:m.boost?1.5:1)
- check(typeof multiplier==='number'&&multiplier>0&&Number.isSafeInteger(Math.round(multiplier*200))&&Number(multiplier.toFixed(2))===multiplier,'Use a positive multiplier with up to two decimals.')
- check(limit||multiplier===1,'A final multiplier needs a fixed match.')
- check(!s.round||multiplier===locked,'Final round settings are locked until reset.')
+ // Matches already under way keep the values they started with.
+ const locked=s.multiplier??(s.boost?1.5:1),lockedSemi=s.semi??1
+ const multiplier=m.multiplier??(s.round?locked:limit?FINAL:1)
+ const semi=m.semi??(s.round?lockedSemi:limit?SEMI:1)
+ check(validFactor(multiplier)&&validFactor(semi),'Use a positive multiplier with up to two decimals.')
+ check(limit||multiplier===1&&semi===1,'Round multipliers need a fixed match.')
+ check(!s.round||multiplier===locked&&semi===lockedSemi,'Multiplier settings are locked until reset.')
  let pool=topic==='Random'?Object.keys(topics):Object.hasOwn(packs,topic)?packs[topic]:null
  const excluded=m.excluded??[]
  check(Array.isArray(excluded)&&excluded.length<=Object.keys(topics).length&&excluded.every(t=>Object.hasOwn(topics,t)),'Invalid exclusions.')
@@ -77,16 +83,16 @@ function deal(s,m,ids){
  const deck=shuffle(s.board).sort((a,b)=>Number(s.recent.includes(a))-Number(s.recent.includes(b)))
  let players=shuffle(ids)
  s.teams=sizes.map((size,i)=>({ids:players.splice(0,size),word:deck[i]}))
- s.settings={mode,topic:m.topic,seconds,limit,multiplier,needed,excluded,...(m.topic==='Custom'?{custom}: {})}
+ s.settings={mode,topic:m.topic,seconds,limit,multiplier,semi,needed,excluded,...(m.topic==='Custom'?{custom}: {})}
  s.canReroll=!!m.guard&&m.topic!=='Custom'&&(pool??Object.keys(topics).filter(t=>!excluded.includes(t))).length>1
  s.mode=mode;s.dealId=crypto.randomUUID()
- Object.assign(s,{multiplier,boost:multiplier===1.5,ids,topic,needed,limit,seconds,phase:'Discussion',votes:{},result:null})
+ Object.assign(s,{multiplier,semi,boost:false,ids,topic,needed,limit,seconds,phase:'Discussion',votes:{},result:null})
 }
 function stats(){return {points:0,wins:0,played:0,right:0,hits:0,voided:0,exposed:0,solo:0,soloWins:0,history:[]}}
 function finish(s){
  check(s.phase==='Voting')
  let r=score(s.teams,s.votes,s.needed)
- r.weight=s.round+1===s.limit?(s.multiplier??(s.boost?1.5:1)):1
+ r.weight=!s.limit?1:s.round+1===s.limit?(s.multiplier??(s.boost?1.5:1)):s.round+2===s.limit?s.semi??1:1
  if(r.weight!==1)for(let id of s.ids)r.points[id]*=r.weight
  for(let t of r.teams){
   s.recent=[t.word,...s.recent].slice(0,24)
@@ -101,8 +107,8 @@ function finish(s){
  }
  if(s.limit&&s.round+1===s.limit){
   const ranked=s.players.filter(p=>p.played===s.limit)
-  const best=Math.max(...ranked.map(p=>p.points))
-  r.leaders=ranked.filter(p=>p.points===best).map(p=>p.id)
+  const best=ranked.slice().sort(rank)[0]
+  r.leaders=ranked.filter(p=>!rank(p,best)).map(p=>p.id)
  }
  s.result=r;s.round++;s.phase='Results'
 }
@@ -123,23 +129,31 @@ function complete(s){
 // The display has no seat, cannot advance the room and never receives private votes.
 export function watch(s,now){
  const {phase,round,limit,topic,until,board,code}=s
- const players=s.players.filter(p=>!p.left).map(p=>({name:p.name,points:p.points,played:p.played}))
+ const players=s.players.filter(p=>!p.left).map(p=>({name:p.name,points:p.points,hits:p.hits,played:p.played}))
  const active=s.players.filter(p=>s.ids.includes(p.id)&&(!p.left||s.votes[p.id]))
  const teams=phase==='Results'?s.result.teams.map(t=>({word:t.word,exposed:t.exposed,
   members:t.ids.map(id=>({name:s.players.find(p=>p.id===id).name,score:s.result.points[id]}))})):undefined
  return {phase,round,limit,code,players,teams,now,until,topic:phase==='Lobby'?null:topic,board:phase==='Lobby'?null:board,
   total:active.length,voted:active.filter(p=>s.votes[p.id]).length}
 }
-function reroll(s,now){
- check(s.phase==='Discussion'&&s.canReroll,'A card is already open or the topic is locked.')
+function rerollPool(s){
+ if(!['Discussion','Voting'].includes(s.phase)||!s.settings||s.settings.topic==='Custom')return []
  const {topic,excluded}=s.settings
- const pool=(packs[topic]??Object.keys(topics)).filter(t=>t!==s.topic&&!excluded.includes(t))
+ return (packs[topic]??Object.keys(topics)).filter(t=>t!==s.topic&&!excluded.includes(t))
+}
+// Before the first reveal anyone can see, the host rerolls freely. Afterwards it
+// takes force (Room settings), which redeals the round and discards its votes.
+function reroll(s,{force,guard},now){
+ check(force||s.phase==='Discussion'&&s.canReroll,'A card is already open or the topic is locked.')
+ const pool=rerollPool(s)
  check(pool.length,'No other topics available.')
  s.topic=pool[random(pool.length)]
  s.board=shuffle(topics[s.topic]).slice(0,16)
  const deck=shuffle(s.board).sort((a,b)=>Number(s.recent.includes(a))-Number(s.recent.includes(b)))
  s.teams.forEach((team,i)=>team.word=deck[i])
  s.dealId=crypto.randomUUID()
+ s.canReroll=!!guard
+ s.phase='Discussion';s.votes={}
  s.until=s.seconds?now+s.seconds*1000:0
 }
 export function act(s,m,now){
@@ -192,7 +206,7 @@ export function act(s,m,now){
      let ids=s.players.filter(q=>!q.left).map(q=>q.id)
      check(ids.length>=3,'Need three players')
      deal(s,m,ids);s.until=s.seconds?now+s.seconds*1000:0;break
-    case 'reroll':reroll(s,now);break
+    case 'reroll':reroll(s,m,now);break
     case 'rematch':{
      check(s.phase==='Results'&&s.limit&&s.round===s.limit&&s.settings,'Return to the lobby first.')
      const ids=s.players.filter(q=>!q.left).map(q=>q.id)
@@ -210,7 +224,7 @@ export function act(s,m,now){
     
     case 'cancel':check(active);clearRound(s);break
     case 'next':check(s.phase==='Results'&&(!s.limit||s.round<s.limit));clearRound(s);break
-    case 'reset':check(!active);s.settings=null;clearRound(s);s.round=0;s.limit=0;s.boost=false;s.multiplier=1;s.players.forEach(q=>Object.assign(q,stats()));break
+    case 'reset':check(!active);s.settings=null;clearRound(s);s.round=0;s.limit=0;s.boost=false;s.multiplier=1;s.semi=1;s.players.forEach(q=>Object.assign(q,stats()));break
     case 'remove':check(!active&&s.phase==='Lobby'&&m.id!==p.id&&s.players.some(q=>q.id===m.id));s.players=s.players.filter(q=>q.id!==m.id);break
     case 'close':s.closed=true;break
     default:check(false)
@@ -221,7 +235,7 @@ export function act(s,m,now){
  const hasCard=s.ids.includes(p.id)&&['Discussion','Voting'].includes(s.phase)
  if(hasCard&&s.canReroll&&(!m.guard||s.phase==='Voting')){s.canReroll=false;s.rev++}
  let {code,phase,round,topic,host,rev,ids,result,until,needed,limit,seconds}=s
- return {canReroll:phase==='Discussion'&&!!s.canReroll,settings:s.host===p.id?s.settings:undefined,multiplier:s.multiplier??(s.boost?1.5:1),board:s.board,boost:!!s.boost,dealId:s.dealId,mode:s.mode,code,phase,round,topic,host,rev,ids,result,until,needed,limit,seconds,now,me:p.id,
+ return {semi:s.semi??1,redeal:s.host===p.id&&!!rerollPool(s).length,canReroll:phase==='Discussion'&&!!s.canReroll,settings:s.host===p.id?s.settings:undefined,multiplier:s.multiplier??(s.boost?1.5:1),board:s.board,boost:!!s.boost,dealId:s.dealId,mode:s.mode,code,phase,round,topic,host,rev,ids,result,until,needed,limit,seconds,now,me:p.id,
  word:hasCard&&!s.canReroll?s.teams.find(t=>t.ids.includes(p.id))?.word:undefined,
  players:s.players.map(({key,seen,...q})=>({...q,online:!q.left&&now-seen<15000,submitted:!!s.votes[q.id]}))}
 }

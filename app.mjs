@@ -1,8 +1,9 @@
 import {layouts,remaining} from './layouts.mjs'
 import api,{homeURL} from './config.mjs?v=home16'
-import {topics,packs} from './deck.mjs?v=topics15'
+import {topics,packs} from './deck.mjs?v=topics18'
+import {animate,enter,pop as popIn,flipIn,countUp,confetti,morph,positions,glide,still} from './fx.mjs?v=fx1'
 const $=q=>document.querySelector(q),main=$('main'),dialog=$('dialog'),invite=location.hash.slice(1).toUpperCase()
-let code=invite||localStorage.pairanoiaRoom||'',key=!!(localStorage['pairanoia-'+code]||localStorage['seat-'+code]||code&&code===localStorage.pairanoiaRoom),s,busy=null,offline=false,join=!!invite,reveal=false,partner,groups=[],pending=[],timer,settings={},delta=0
+let code=invite||localStorage.pairanoiaRoom||'',key=!!(localStorage['pairanoia-'+code]||localStorage['seat-'+code]||code&&code===localStorage.pairanoiaRoom),s,busy=null,offline=false,join=!!invite,reveal=false,partner,groups=[],pending=[],timer,settings={},delta=0,finale=false
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const btn=(a,t,c='',disabled=false)=>`<button data-a="${a}" class="${c}" ${disabled?'disabled':''}>${t}</button>`
 // Only a moving mouse should highlight a button. Touch browsers can retain
@@ -108,7 +109,7 @@ dialog.addEventListener('click',e=>{
  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()
 })
 $('#dismiss').onclick=()=>dialog.close()
-function notice(t){clearTimeout(timer);$('output').textContent=t;timer=setTimeout(()=>$('output').textContent='',3800)}
+function notice(t){clearTimeout(timer);$('output').textContent=t;animate($('output'),[{opacity:0,translate:'0 24px'},{opacity:1,translate:'0 0'}]);timer=setTimeout(()=>$('output').textContent='',3800)}
 const topicList=Object.keys(topics).sort()
 const excluded=()=>settings.excluded||[]
 function filters(){
@@ -117,13 +118,13 @@ function filters(){
 }
 function awards(){
  const pool=s.players.filter(p=>p.played&&!guest(p))
- const items=[['Best Detective','teams exposed',p=>p.hits],['Best Disguise','hidden wins in a pair',p=>p.wins-p.soloWins],['Most Exposed','rounds exposed',p=>p.exposed],['Lone Wolf','solo wins',p=>p.soloWins]]
- const rows=items.map(([label,unit,get])=>{
+ const items=[['🔍','Best Detective','teams exposed',p=>p.hits],['🎭','Best Disguise','hidden wins in a pair',p=>p.wins-p.soloWins],['🎯','Most Exposed','rounds exposed',p=>p.exposed],['🐺','Lone Wolf','solo wins',p=>p.soloWins]]
+ const rows=items.map(([icon,label,unit,get])=>{
   const max=Math.max(0,...pool.map(get))
   if(!max)return ''
-  return '<div class="award"><b>'+label+'</b><strong>'+names(pool.filter(p=>get(p)===max).map(p=>p.id))+'</strong><small>'+unit+' · '+max+'</small></div>'
+  return '<div class="award"><span class="medal" aria-hidden="true">'+icon+'</span><b>'+label+'</b><strong>'+names(pool.filter(p=>get(p)===max).map(p=>p.id))+'</strong><small>'+unit+' · '+max+'</small></div>'
  }).join('')
- return rows?'<h3>Match awards</h3><div class="awards">'+rows+'</div>':''
+ return rows?'<h3 class="awardsTitle">Match awards</h3><div class="awards">'+rows+'</div>':''
 }
 const fullButton=()=>document.fullscreenEnabled?btn('full',document.fullscreenElement?'Exit full screen':'Full screen','ghost'):''
 document.addEventListener('fullscreenchange',()=>document.querySelectorAll('[data-a=full]').forEach(b=>b.textContent=document.fullscreenElement?'Exit full screen':'Full screen'))
@@ -146,7 +147,7 @@ const tv=new URLSearchParams(location.search).get('tv')?.trim().toUpperCase()
 function startTV(){
  main.className='tv'
  main.innerHTML='<header><b>Pairanoia · Table display</b>'+fullButton()+btn('exitTV','Exit','ghost')+'</header><section id="broadcast">Connecting…</section>'
- let last='',until=0,offset=0
+ let last='',until=0,offset=0,scene='',ended=0
  let delay=3000
  async function poll(){
   if(document.hidden){setTimeout(poll,3000);return}
@@ -158,15 +159,32 @@ function startTV(){
    const {now,...view}=await r.json()
    if(view.error){$('#broadcast').textContent='Display unavailable. Check the lobby code or ask the host for a new link.';return}
    offset=now-Date.now();until=view.until
-   const fingerprint=JSON.stringify(view)
+   const {phase,topic,board,players,round,limit,teams,voted,total}=view
+   const complete=phase==='Results'&&limit&&round===limit
+   if(!complete)ended=0;else ended||=Date.now()
+   // The last round's cards stay up for a moment before the final standings.
+   const final=complete&&Date.now()-ended>12000
+   const fingerprint=JSON.stringify([view,final])
    if(last!==fingerprint){
-    const {phase,topic,board,players,round,limit,teams,voted,total}=view
-    const sorted=players.slice().sort((a,b)=>b.points-a.points)
-    const header=phase==='Lobby'?'Join the game':phase==='Results'?(round===limit?'Match complete':'Round '+round+' results'):esc(topic)
+    const ranked=players.filter(p=>!limit||p.played>=round)
+    const sorted=players.slice().sort((a,b)=>b.points-a.points||b.hits-a.hits)
+    const header=phase==='Lobby'?'Join the game':phase==='Results'?(final?'Final standings':round===limit?'Last round':'Round '+round+' results'):esc(topic)
     const grid=board&&phase!=='Results'?'<div class="tiles">'+board.map(w=>'<span>'+esc(w)+'</span>').join('')+'</div>':''
     const results=teams?'<div class="tvTeams">'+teams.map(t=>'<div class="card"><b>'+esc(t.word)+'</b> · '+(t.exposed?'Exposed':'Hidden')+t.members.map(m=>'<div>'+esc(m.name)+' · '+signed(m.score)+'</div>').join('')+'</div>').join('')+'</div>':''
-    $('#broadcast').innerHTML='<div class="eyebrow">'+esc(tv)+' · '+phase+(phase==='Voting'?' · '+voted+' / '+total+' voted':'')+' <b id="tvTimer"></b></div><h2>'+header+'</h2>'+grid+results+(phase==='Lobby'?'<canvas></canvas>':'')+'<div class="tvScores">'+sorted.map(q=>'<span>'+esc(q.name)+' · '+q.points+(limit&&q.played<round?' (guest)':'')+'</span>').join('')+'</div>'
+    const scores='<div class="tvScores">'+sorted.map(q=>'<span data-k="'+esc(q.name)+'">'+esc(q.name)+' · '+q.points+(limit&&q.played<round?' (guest)':'')+'</span>').join('')+'</div>'
+    const next=[phase,round,topic,final].join()
+    const fresh=next!==scene
+    const before=positions($('#broadcast'))
+    $('#broadcast').innerHTML='<div class="eyebrow">'+esc(tv)+' · '+phase+(phase==='Voting'?' · '+voted+' / '+total+' voted':'')+' <b id="tvTimer"></b></div><h2>'+header+'</h2>'+(final?podium(ranked)+scores:grid+results+(phase==='Lobby'?'<canvas></canvas>':'')+scores)
     if(phase==='Lobby')window.qr.toCanvas($('#broadcast canvas'),inviteURL(tv),{width:200})
+    if(!fresh)glide($('#broadcast'),before)
+    else if(final){playPodium($('#broadcast'));enter($('#broadcast').querySelectorAll('.tvScores span'),{delay:1500})}
+    else{
+     popIn($('#broadcast h2'))
+     enter($('#broadcast').querySelectorAll('.tiles span'),{step:35,scale:.8})
+     $('#broadcast').querySelectorAll('.tvTeams .card').forEach((el,i)=>flipIn(el,i*160))
+    }
+    scene=next
     last=fingerprint
    }
   }catch{delay=Math.min(delay*2,60000);last='';$('#broadcast').textContent='Reconnecting…'}
@@ -211,7 +229,7 @@ function leave(){
  busy?.controller.abort();busy=null
  delete localStorage.pairanoiaRoom;code='';s=key=null;join=false;history.replaceState(null,'',location.pathname);dialog.close();home()
 }
-function reset(){expanded.clear();flipped.clear();words=[];pickWord="";solo=false;partner=undefined;pending=[];groups=[];reveal=false}
+function reset(){finale=false;expanded.clear();flipped.clear();words=[];pickWord="";solo=false;partner=undefined;pending=[];groups=[];reveal=false}
 let retryAt=0,backoff=0
 async function send(op,data={}){
  if(Date.now()<retryAt&&op==='sync')return
@@ -257,6 +275,7 @@ async function send(op,data={}){
   if(next.error){notice(next.error);if(!s)home();return}
   const transition=!s||s.phase!==next.phase||s.round!==next.round||s.dealId!==next.dealId
   if(op==='reset')settings={}
+  if(s&&s.round===next.round&&s.dealId&&next.dealId&&s.dealId!==next.dealId&&next.phase==='Discussion')notice('Topic rerolled · New words dealt')
   if(transition&&s&&!document.hidden&&navigator.vibrate){
    const finale=next.limit&&next.round===next.limit
    try{
@@ -281,29 +300,37 @@ async function send(op,data={}){
   if(op==='reveal'&&s.word&&!document.hidden&&s.phase==='Discussion')reveal=true
   if(redraw||op==='reveal')render(op==='reveal'?'reveal':'')
  }catch(e){if(busy!==task)return;backoff=Math.min(60000,backoff*2||3000);retryAt=Date.now()+backoff;offline=true;reveal=false;if(s)render();else if(op==='sync'){main.innerHTML='<p>Reconnecting…</p>'+btn('disconnect','Return home')}else home();notice('Connection lost. Check your network.')}
- finally{clearTimeout(timeout);if(busy===task)busy=null;if(action){action.disabled=false;action.removeAttribute('aria-busy')}}
+ finally{clearTimeout(timeout);if(busy===task)busy=null;if(action?.hasAttribute('aria-busy')){action.disabled=false;action.removeAttribute('aria-busy')}}
 }
 const guest=p=>!!s.limit&&p.played<s.round
-const standings=()=>s.players.slice().sort((a,b)=>Number(guest(a))-Number(guest(b))||b.points-a.points)
+const byRank=(a,b)=>b.points-a.points||b.hits-a.hits
+const standings=()=>s.players.slice().sort((a,b)=>Number(guest(a))-Number(guest(b))||byRank(a,b))
 const factor=()=>s.multiplier??(s.boost?1.5:1)
 const exposure=n=>+n===1?'1 valid vote':'2+ valid votes'
-const enteredFactor=()=>Number(String(settings.multiplier??1).trim().replace(',','.'))
-const roundLabel=()=>s.limit===s.round+1?'Final round'+' · '+factor()+'×':'Round '+(s.round+1)+(s.limit?' / '+s.limit:'')
+const parseFactor=(value,fallback)=>Number(String(value??fallback).trim().replace(',','.'))
+const validFactor=n=>n>0&&Number.isSafeInteger(Math.round(n*200))&&Number(n.toFixed(2))===n
+const weightFor=number=>!s.limit?1:number===s.limit?factor():number===s.limit-1?s.semi??1:1
+const boosted=w=>w===1?'':' · '+w+'×'
+const roundLabel=()=>(s.limit===s.round+1?'Final round':'Round '+(s.round+1)+(s.limit?' / '+s.limit:''))+boosted(weightFor(s.round+1))
 function race(){
  if(!s.limit||!s.round||s.round>=s.limit)return ''
  let ranked=standings().filter(p=>!guest(p)),me=player(s.me)
  if(guest(me))return '<p class="center">Playing as a guest · Ranked next match</p>'
- const gap=ranked[0].points-me.points,lead=ranked.length>1?me.points-ranked[1].points:0
- const status=ranked.length===1?'Only ranked player':gap?gap+' behind first':lead?'Leading by '+lead:'Tied for first'
- return '<p class="center">'+status+' · '+(s.limit===s.round+1?roundLabel()+' next':(s.limit-s.round)+' rounds left')+'</p>'
+ const round2=n=>Math.round(n*100)/100
+ const gap=round2(ranked[0].points-me.points),lead=ranked.length>1?round2(me.points-ranked[1].points):0
+ const status=ranked.length===1?'Only ranked player':gap?gap+' behind first':byRank(me,ranked[0])?'Behind on the tiebreak':lead?'Leading by '+lead:byRank(me,ranked[1])?'Ahead on the tiebreak':'Tied for first'
+ const soon=weightFor(s.round+1)!==1||s.limit===s.round+1
+ return '<p class="center">'+status+' · '+(soon?roundLabel()+' next':(s.limit-s.round)+' rounds left')+'</p>'
 }
 function roster(stats=false,manage=false){
- return standings().map(p=>{
+ const list=standings()
+ return list.map(p=>{
+ const tied=(s.round||stats)&&list.some(q=>q!==p&&q.points===p.points&&(p.points||p.hits||q.hits))
  let status=[guest(p)?'Guest':'',p.id===s.me?'You':'',p.id===s.host?'Host':'',p.left?'Left':!p.online?'Away · seat saved':'',s.phase==='Voting'&&p.submitted?'✓ Locked':'',['Discussion','Voting'].includes(s.phase)&&!s.ids.includes(p.id)?'Waiting':''].filter(Boolean).join(' · ')
  const key=(manage?'room-':'list-')+p.id,open=expanded.has(key)
  const label=name(p.id)+(status?'<small>'+status+'</small>':'')
  const person=p.played?`<button class="personName" data-a="history:${key}" aria-expanded="${open}" aria-controls="${key}">${label}</button>`:'<b>'+label+'</b>'
- return `<div class="person"><span class="avatar">${esc(Array.from(p.name)[0].toUpperCase())}</span>${person}${s.round||stats?'<strong>'+p.points+' pt</strong>':''}${manage&&s.phase==='Lobby'&&s.host===s.me&&p.id!==s.me?btn('remove:'+p.id,'Remove','ghost'):''}</div>`+
+ return `<div class="person" data-k="${key}"><span class="avatar">${esc(Array.from(p.name)[0].toUpperCase())}</span>${person}${s.round||stats?'<strong class="score"><span data-count="'+p.points+'" data-unit=" pt">'+p.points+' pt</span>'+(tied?'<small>'+p.hits+' exposed</small>':'')+'</strong>':''}${manage&&s.phase==='Lobby'&&s.host===s.me&&p.id!==s.me?btn('remove:'+p.id,'Remove','ghost'):''}</div>`+
  (p.played?`<div class="history" id="${key}" ${open?'':'hidden'}>
  <div class="line"><span>Guessed own team correctly:</span><b>${p.right}</b></div>
  <div class="line"><span>Got exposed:</span><b>${p.exposed}</b></div>
@@ -315,9 +342,10 @@ function roster(stats=false,manage=false){
 const select=(id,label,values,current)=>`<label>${label}<select id="${id}">${values.map(v=>`<option ${v==current?'selected':''}>${v}</option>`).join('')}</select></label>`
 function summaryText(){
  const rounds=s.round?s.limit:settings.limit||5
- const multiplier=s.round?factor():enteredFactor()
- return [!+rounds?'Unlimited':rounds+' rounds',settings.topic||'Random topic',+rounds&&multiplier>0?multiplier+'× final':''].filter(Boolean).join(' · ')
+ const semi=s.round?s.semi??1:parseFactor(settings.semi,1.5),multiplier=s.round?factor():parseFactor(settings.multiplier,2)
+ return [!+rounds?'Unlimited':rounds+' rounds',settings.topic||'Random topic',+rounds&&semi>0&&multiplier>0?semi+'× then '+multiplier+'× finish':''].filter(Boolean).join(' · ')
 }
+const factorInput=(id,label,value)=>`<label>${label}<span class="factor"><input id="${id}" inputmode="decimal" autocomplete="off" value="${esc(value)}"><span aria-hidden="true">×</span></span></label>`
 function lobby(host){
  let count=s.players.filter(p=>!p.left).length
  let modes=count===3||count===4?['Random',...layouts(count)]:[]
@@ -325,14 +353,14 @@ function lobby(host){
  let end=s.limit&&s.round>=s.limit
  return `<div class="card center"><div class="eyebrow">Lobby code</div><div class="code">${code}</div><div class="row">${btn('copy','Copy invite')+btn('qr','QR code')+(navigator.share?btn('invite','Share'):'')}</div></div>
  ${race()}
- ${host?end?btn('reset','New match','primary'):`<details class="setup" ${$('.setup')?.open?'open':''}><summary>Game settings<small id="summaryText">${esc(summaryText())}</small></summary>${modes.length?select('mode','Team sizes · '+count+' players',modes,preset)+'<small>Random keeps team sizes secret.</small>':''}
+ ${host?end?btn('reset','New match','primary'):`<details class="setup" ${$('.setup')?.open?'open':''} data-k="setup"><summary>Game settings<small id="summaryText">${esc(summaryText())}</small></summary>${modes.length?select('mode','Team sizes · '+count+' players',modes,preset)+'<small>Random keeps team sizes secret.</small>':''}
  ${select('topic','Topic',['Random','Custom',...Object.keys(packs).filter(k=>packs[k].some(t=>!excluded().includes(t))),...topicList.filter(t=>!excluded().includes(t))],settings.topic)}
  ${btn('filters','Included topics · '+(topicList.length-excluded().length)+' / '+topicList.length,'ghost')}
  <label id="customLabel" ${settings.topic==='Custom'?'':'style="display:none"'}>24 distinct words separated by commas<textarea id="custom" maxlength="1500">${esc(settings.custom)}</textarea></label>
  ${s.round?'<p>Exposure · '+exposure(s.needed)+'</p>':`<fieldset class="exposure"><legend>Expose a team with</legend><div class="row">${[1,2].map(n=>`<label><input type="radio" name="needed" value="${n}" ${+(settings.needed||2)===n?'checked':''}><span>${exposure(n)}</span></label>`).join('')}</div></fieldset>`}
  ${count===3?'<small>With three players, only one outsider can expose a pair. Choose “1 valid vote” to allow it.</small>':''}
  <div class="row">${select('seconds','Timer (sec)',['Off',60,120,180],settings.seconds)+select('limit','Rounds',s.round?[s.limit||'Unlimited']:['Unlimited',3,5,10],s.round?s.limit||'Unlimited':settings.limit||5)}</div>
- ${s.round?(s.limit?'<p>Final round · '+factor()+'×</p>':''):`<div id="boostRow" ${settings.limit==='Unlimited'?'hidden':''}><label>Final round multiplier<span class="factor"><input id="multiplier" inputmode="decimal" autocomplete="off" value="${esc(settings.multiplier??1)}" placeholder="1"><span aria-hidden="true">×</span></span></label></div>`}
+ ${s.round?(s.limit?'<p>Second-to-last round · '+(s.semi??1)+'× · Final round · '+factor()+'×</p>':''):`<div id="boostRow" class="row" ${settings.limit==='Unlimited'?'hidden':''}>${factorInput('semi','2nd-to-last round',settings.semi??1.5)}${factorInput('multiplier','Final round',settings.multiplier??2)}</div>`}
  </details>
  ${btn('start',count<3?'Waiting for '+(3-count)+' more '+(count===2?'player':'players'):'Start round '+(s.round+1),'primary',count<3)}`:'<p class="center">Waiting for the host to start.</p>'}
  <div class="line players"><h3>Players · ${count}</h3><small>${s.round?'Points':'Locking your phone saves your seat'}</small></div>${roster()}`
@@ -376,16 +404,20 @@ function ballot(){
  </section>`
 }
 const signed=x=>x>=0?'+'+x:String(x)
+const matchOver=()=>!!s.limit&&s.round>=s.limit
+function leadersNow(){
+ const entrants=s.players.filter(p=>p.played&&!guest(p)),best=entrants.slice().sort(byRank)[0]
+ return s.result.leaders??entrants.filter(p=>!byRank(p,best)).map(p=>p.id)
+}
+const controls=host=>host?(matchOver()?(s.settings?btn('rematch','Rematch','primary',s.players.filter(q=>!q.left).length<3):'')+btn('reset','Change settings','ghost'):btn('next','Back to lobby','primary')):''
 function results(host){
- let r=s.result,end=s.limit&&s.round>=s.limit
- let entrants=s.players.filter(p=>p.played&&!guest(p)),top=Math.max(...entrants.map(p=>p.points))
- let leaders=r.leaders??entrants.filter(p=>p.points===top).map(p=>p.id)
+ let r=s.result,end=matchOver()
  let mine=r.points[s.me]
- let title=end?(!leaders.length?'No full-match players':(leaders.length>1?'Tie · ':'Winner · ')+names(leaders)):mine===undefined?'Round results':signed(mine)+(Math.abs(mine)===1?' point':' points')+' for you'
- return `<div class="center"><div class="eyebrow">${end?'Match complete':'Round '+s.round}</div><h2>${title}</h2>${end&&mine!==undefined?'<p>Final round · '+signed(mine)+(r.weight!==1?' ('+r.weight+'×)':'')+'</p>':race()}<p class="flipHint">Tap any card to see each player’s partner pick and team guesses.</p></div>`+
+ let title=mine===undefined?'Round results':'<span data-count="'+mine+'" data-sign="1">'+signed(mine)+'</span>'+(Math.abs(mine)===1?' point':' points')+' for you'
+ return `<div class="center" data-k="head"><div class="eyebrow">${end?'Final round':'Round '+s.round}${boosted(r.weight)}</div><h2>${title}</h2>${end?'':race()}<p class="flipHint">Tap any card to see each player’s partner pick and team guesses.</p></div>`+
  r.teams.map((t,i)=>{
   const back=flipped.has(i)
-  const front=t.ids.map(id=>`<span class="line"><b>${name(id)}</b><strong>${signed(r.points[id])}</strong></span>`).join('')+
+  const front=t.ids.map(id=>`<span class="line"><b>${name(id)}</b><strong class="gain">${signed(r.points[id])}</strong></span>`).join('')+
    `<small>${t.exposed?'Exposed by '+t.by.map(name).join(', '):'Hidden · '+t.by.length+' of '+r.needed+' exact votes'}</small>`
   const guesses=t.ids.map(id=>{
    const v=r.votes[id],valid=t.correct.includes(id)
@@ -396,33 +428,80 @@ function results(host){
   }).join('')
   return `<button data-a="flip:${i}" aria-pressed="${back}" class="card reveal flip ${t.exposed?'caught':'win'}"><span class="line eyebrow">${esc(t.word)}${t.ids.length===1?' · Solo':''}<span aria-hidden="true">↻</span></span>${back?guesses:front}</button>`
  }).join('')+
- '<h3>Leaderboard</h3>'+roster(true)+(end?awards():'')+btn('share','Share scores')+(host?(end?(s.settings?btn('rematch','Rematch','primary',s.players.filter(q=>!q.left).length<3):'')+btn('reset','Change settings','ghost'):btn('next','Back to lobby','primary')):'')
+ (end?`<div class="finaleGate" data-k="gate">${btn('finale','See final standings 🏆','primary')}</div>`:
+ '<h3>Leaderboard</h3><div class="board-list">'+roster(true)+'</div>'+btn('share','Share scores')+controls(host))
 }
-let lastScreen='',lastWord=false
+// Competition ranking: tied players share a step and the next step is skipped.
+function podium(players){
+ const sorted=players.slice().sort(byRank),steps=[]
+ sorted.forEach((p,i)=>{
+  if(steps.length&&!byRank(steps.at(-1).players[0],p))steps.at(-1).players.push(p)
+  else if(i<3)steps.push({place:i+1,players:[p]})
+ })
+ const medal=['🥇','🥈','🥉']
+ // Second on the left, champion in the middle, third on the right.
+ const order=steps.length>2?[steps[1],steps[0],steps[2]]:steps.slice().reverse()
+ return '<div class="podium">'+order.map(step=>`<div class="step place${step.place}" data-k="place${step.place}"><div class="who">${step.players.slice(0,4).map(p=>'<b>'+esc(p.name)+'</b>').join('')}${step.players.length>4?'<small>+'+(step.players.length-4)+' more</small>':''}</div><div class="block"><span aria-hidden="true">${medal[step.place-1]}</span><strong data-count="${step.players[0].points}">${step.players[0].points}</strong><small>${step.players[0].hits} exposed</small></div></div>`).join('')+'</div>'
+}
+function playPodium(root){
+ // Third rises first and the champion lands last.
+ const delay={3:150,2:650,1:1250}
+ for(const step of root.querySelectorAll('.step')){
+  const wait=delay[step.className.match(/place(\d)/)[1]]
+  animate(step.querySelector('.block'),[{transform:'scaleY(0)'},{transform:'scaleY(1)'}],{duration:650,delay:wait,easing:'cubic-bezier(.2,.85,.25,1.15)'})
+  popIn(step.querySelector('.who'),wait+420)
+  countUp(step.querySelectorAll('[data-count]'),{delay:wait,duration:700})
+ }
+ setTimeout(()=>{if(root.querySelector('.podium'))confetti()},still()?0:1750)
+}
+function finalScreen(host){
+ const leaders=leadersNow(),entrants=s.players.filter(p=>p.played&&!guest(p))
+ const title=!leaders.length?'No full-match players':(leaders.length>1?'Tie · ':'Winner · ')+names(leaders)
+ const tiedOnPoints=entrants.some(p=>!leaders.includes(p.id)&&p.points===player(leaders[0])?.points)
+ return `<div class="center finaleHead"><div class="eyebrow">Match complete</div><h2>${title}</h2>${tiedOnPoints?'<p>Won on the tiebreak: most teams exposed.</p>':''}</div>
+ ${podium(entrants)}
+ <h3>Final leaderboard</h3><div class="board-list">${roster(true)}</div>
+ ${awards()}
+ <div class="finaleActions">${btn('share','Share scores')+controls(host)}${btn('recap','Back to last round','ghost')}</div>`
+}
+function playFinale(){
+ popIn($('.finaleHead h2'),1500)
+ playPodium(main)
+ const rows=main.querySelectorAll('.board-list .person')
+ enter(rows,{delay:1700,step:90,y:22})
+ countUp(main.querySelectorAll('.board-list [data-count]'),{delay:1800,step:90})
+ const after=1900+Math.min(rows.length*90,900)
+ enter(main.querySelectorAll('.awardsTitle'),{delay:after})
+ main.querySelectorAll('.award').forEach((el,i)=>{flipIn(el,after+150+i*220);popIn(el.querySelector('.medal'),after+450+i*220)})
+ enter(main.querySelectorAll('.finaleActions>*'),{delay:after+300})
+}
+let lastScreen='',lastWord=false,lastDeal='',lastVoted=0
 function render(action=''){
  let host=s.host===s.me,playing=s.ids.includes(s.me)
  const choosing=s.phase==='Voting'&&playing&&!player(s.me).submitted
- const screen=s.phase+(choosing?'Pick':'')+s.round
+ if(s.phase!=='Results'||!matchOver())finale=false
+ const screen=s.phase+(choosing?'Pick':'')+s.round+(finale?'Finale':'')
  const changed=screen!==lastScreen,board=$('.board')?.scrollTop||0,grid=$('.picker .grid')?.scrollTop||0
  const focus=main.contains(document.activeElement)&&document.activeElement.matches('button:focus-visible')?document.activeElement.dataset.a:null
  const field=document.activeElement
- const caret=['custom','multiplier'].includes(field?.id)?[field.selectionStart,field.selectionEnd]:null
- const locked=s.players.filter(p=>p.submitted).length+' / '+s.players.filter(p=>s.ids.includes(p.id)&&(!p.left||p.submitted)).length+' voted'
- let body=choosing?`<div class="line voteTitle"><b>${esc(s.topic)} · ${roundLabel()}</b><small>${locked}</small></div>${ballot()}`:s.phase==='Lobby'?lobby(host):s.phase==='Results'?results(host):`
+ const caret=['custom','semi','multiplier'].includes(field?.id)?[field.selectionStart,field.selectionEnd]:null
+ const voted=s.players.filter(p=>p.submitted).length,voters=s.players.filter(p=>s.ids.includes(p.id)&&(!p.left||p.submitted)).length
+ const locked=voted+' / '+voters+' voted'
+ const meter='<div class="meter" role="presentation"><i style="width:'+(voters?100*voted/voters:0)+'%"></i></div>'
+ let body=choosing?`<div class="line voteTitle"><b>${esc(s.topic)} · ${roundLabel()}</b><small>${locked}</small></div>${meter}${ballot()}`:s.phase==='Lobby'?lobby(host):s.phase==='Results'?(finale?finalScreen(host):results(host)):`
  <div class="center"><div class="eyebrow">${roundLabel()} · ${s.phase}</div><h2>${esc(s.topic)}</h2>${tiles()}<small>${s.ids.length<=4?(s.mode==='Random'?'Secret team sizes':'Teams · '+s.mode)+' · ':''}${exposure(s.needed)} to expose a team</small></div>
  ${!playing?'<p>You’ll play next round.</p>':s.phase==='Discussion'?`
  <button class="secret" data-a="reveal">${reveal?'<small>Your word</small><strong>'+esc(s.word)+'</strong><small>Tap to hide</small>':'<img src="eyes.svg" alt=""><small>Tap to reveal your word</small>'}</button>
  <p class="center">Trade hints out loud. Keep your word and your suspicions to yourself. <b id="clock"></b></p>`:player(s.me).submitted?'<h2>Vote submitted</h2><p>Waiting for the others.</p>':ballot()}
  ${host&&s.canReroll?btn('reroll','Reroll topic','ghost')+'<small>Available until anyone reveals a card.</small>':''}
  ${host&&s.phase==='Discussion'?btn('open','Begin voting','primary'):''}
- <div class="card"><h3>${s.phase==='Voting'?locked:'At the table'}</h3><div class="table">${roster()}</div></div>`
+ <div class="card" data-k="table"><h3>${s.phase==='Voting'?locked:'At the table'}</h3>${s.phase==='Voting'?meter:''}<div class="table">${roster()}</div></div>`
  main.className=choosing?'voting':''
- if(!changed&&!action&&s.phase==='Discussion'&&!!$('.secret')===playing&&!!$('[data-a="open"]')===host&&offline===!!$('header .offline')){
-  if(!s.canReroll&&$('[data-a=reroll]')){const b=$('[data-a=reroll]');b.nextElementSibling.remove();b.remove()}
-  $('.table').innerHTML=roster()
-  return
- }
- main.innerHTML=`<header><img src="eyes.svg" alt="Pairanoia"><small class="${offline?'offline':'good'}">${offline?'Reconnecting…':s.phase==='Lobby'?'● Live':code}</small>${btn('rules','Rules','ghost')}${btn('menu','Room','ghost')}</header>${body}`
+ const html=`<header><img src="eyes.svg" alt="Pairanoia"><small class="${offline?'offline':'good'}">${offline?'Reconnecting…':s.phase==='Lobby'?'● Live':code}</small>${btn('rules','Rules','ghost')}${btn('menu','Room','ghost')}</header>${body}`
+ // Same screen: patch it and let rows glide. New screen: replace and animate in.
+ const before=positions(main)
+ if(changed)main.innerHTML=html
+ else morph(main,html)
  if(choosing){
   const b=$('.board')
   b.scrollTop=action?(limits().left?0:b.scrollHeight):board
@@ -434,15 +513,48 @@ function render(action=''){
   $('#'+field.id).setSelectionRange(...caret)
  }
  if(!changed&&focus)main.querySelector('[data-a="'+CSS.escape(focus)+'"]')?.focus({preventScroll:true})
- if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
-  const ease={duration:210,easing:'cubic-bezier(.2,.8,.2,1)'}
-  if(changed)main.animate([{opacity:.55,transform:'translateY(5px)'},{opacity:1,transform:'none'}],ease)
-  const target=action==='pick'?$('.own'):action==='word'||action==='add'||action==='solo'?$('.draft')||[...document.querySelectorAll('.slot')].at(-1):null
-  target?.animate([{opacity:.6,transform:'scale(.97)'},{opacity:1,transform:'none'}],ease)
-  if(reveal!==lastWord)$('.secret')?.animate([{transform:'perspective(700px) rotateY(-10deg)',opacity:.7},{transform:'none',opacity:1}],ease)
-  if(changed)document.querySelectorAll('.reveal').forEach((el,i)=>el.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{...ease,delay:Math.min(i*55,330),fill:'backwards'}))
+ const ease={duration:240}
+ const newDeal=!!s.dealId&&s.dealId!==lastDeal&&s.phase==='Discussion'
+ if(finale){if(changed)playFinale()}
+ else if(changed){
+  enter([...main.children].filter(el=>el.tagName!=='HEADER'&&!el.matches('.picker,.board,.flip')),{step:55})
+  if(choosing)enter(main.querySelectorAll('.board,.picker'),{y:24})
+  if(s.phase==='Results'){
+   main.querySelectorAll('.flip').forEach((el,i)=>{
+    flipIn(el,180+i*220)
+    el.querySelectorAll('.gain').forEach(x=>popIn(x,480+i*220))
+    if(el.classList.contains('caught'))animate(el,[{translate:'0'},{translate:'-7px'},{translate:'6px'},{translate:'-3px'},{translate:'0'}],{duration:380,delay:660+i*220,fill:'none'})
+   })
+   countUp(main.querySelectorAll('h2 [data-count]'),{delay:200})
+   if(!matchOver())climb()
+  }
+ }else glide(main,before)
+ if(newDeal){
+  popIn($('main h2'))
+  enter(main.querySelectorAll('.tiles>*'),{delay:80,step:35,scale:.75,y:8})
  }
- lastScreen=screen;lastWord=reveal
+ const target=action==='pick'?$('.own'):action==='word'||action==='add'||action==='solo'?$('.draft')||[...document.querySelectorAll('.slot')].at(-1):null
+ animate(target,[{opacity:.4,scale:.94},{opacity:1,scale:1}],ease)
+ if(reveal!==lastWord)animate($('.secret'),[{transform:'perspective(700px) rotateY(-85deg)',opacity:.4},{transform:'perspective(700px) rotateY(0)',opacity:1}],{duration:380})
+ const share=voters?voted/voters:0
+ if(!changed&&share!==lastVoted)animate($('.meter'),[{filter:'brightness(1.8)'},{filter:'brightness(1)'}],{duration:500})
+ lastVoted=share
+ lastScreen=screen;lastWord=reveal;if(s.dealId)lastDeal=s.dealId
+}
+// Start the leaderboard in last round's order, then let everyone move to their new place.
+function climb(){
+ const rows=[...main.querySelectorAll('.board-list .person')],r=s.result
+ const was=id=>player(id).points-(r.points[id]??0)
+ const ids=standings().map(p=>p.id)
+ const old=ids.slice().sort((a,b)=>Number(guest(player(a)))-Number(guest(player(b)))||was(b)-was(a))
+ const tops=rows.map(el=>el.offsetTop)
+ rows.forEach((el,i)=>{
+  const move=tops[old.indexOf(ids[i])]-tops[i]
+  const score=el.querySelector('[data-count]')
+  if(score)score.dataset.from=was(ids[i])
+  animate(el,[{translate:`0 ${move}px`},{translate:'0 0'}],{duration:700,delay:900})
+ })
+ countUp(main.querySelectorAll('.board-list [data-count]'),{delay:700})
 }
 main.oninput=e=>{
  let id=e.target.name||e.target.id
@@ -450,7 +562,7 @@ main.oninput=e=>{
  if(id==='code'&&busy){e.target.value=code;return}
  if(id==='code')code=e.target.value.toUpperCase().trim()
  if(id==='limit'&&$('#boostRow'))$('#boostRow').hidden=e.target.value==='Unlimited'
- if(['multiplier','mode','topic','custom','needed','seconds','limit'].includes(id))settings[id]=e.target.value
+ if(['semi','multiplier','mode','topic','custom','needed','seconds','limit'].includes(id))settings[id]=e.target.value
  if($('#summaryText'))$('#summaryText').textContent=summaryText()
  if(id==='topic')$('#customLabel').style.display=settings.topic==='Custom'?'':'none'
 }
@@ -480,6 +592,11 @@ document.addEventListener('click',async e=>{
  case 'exitTV':return location.replace(location.pathname)
  case 'invite':return shareText(inviteURL(code),'Join Pairanoia')
  case 'reroll':return send('reroll')
+ case 'redeal':
+  if(!confirm('Reroll the topic? Everyone gets a new word and votes this round are cleared.'))return
+  dialog.close();return send('reroll',{force:true})
+ case 'finale':finale=true;scrollTo(0,0);break
+ case 'recap':finale=false;scrollTo(0,0);break
  case 'rematch':
   if(confirm('Start a rematch with the same settings? Scores will reset.'))return send('rematch')
   return
@@ -500,8 +617,8 @@ document.addEventListener('click',async e=>{
  <p><b>3. Vote privately.</b> Pick your partner or claim solo. Group everyone else into pairs or solos and give each group a different word from the board. Use every player once. Everyone still playing must vote.</p>
  <h3>Scoring</h3><p><b>+2</b> Both partners correct, or correctly solo<br><b>+1</b> Only you found your partner<br><b>+0</b> Wrong pick or exposed</p>
  <p>Only a correct personal pick makes your other guesses count. Outsiders must match the entire team and its word to expose it. Exposure gives everyone on that team +0, even with correct picks.</p>
- <p>${s?.ids.length||s?.round?'Exposure requires '+exposure(s.needed)+'.':'The host chooses 1 valid vote or 2+ valid votes to expose a team.'} The final round defaults to 1×. The host can enter a different multiplier before the match starts. Highest total wins. Tied leaders share the win. Only players dealt into every round qualify in fixed matches.</p>
- <details><summary>Hosting and rematches</summary><p>Choose which topics to include in Game settings. Reroll before the first reveal to change the topic without changing teams. Custom topics stay fixed. Room → Table display shares the board and scores without revealing private cards. After a fixed match, Rematch starts a fresh game with the same settings.</p></details>
+ <p>${s?.ids.length||s?.round?'Exposure requires '+exposure(s.needed)+'.':'The host chooses 1 valid vote or 2+ valid votes to expose a team.'} In fixed matches the second-to-last round defaults to 1.5× and the final round to 2×. The host can change both before the match starts. Highest total wins. A tie on points goes to whoever helped expose more teams. Players still level share the win. Only players dealt into every round qualify in fixed matches.</p>
+ <details><summary>Hosting and rematches</summary><p>Choose which topics to include in Game settings. Reroll before the first reveal to change the topic without changing teams. After that, Room → Reroll topic redeals the round and clears any votes. Custom topics stay fixed. Room → Table display shares the board and scores without revealing private cards. After a fixed match, Rematch starts a fresh game with the same settings.</p></details>
  <details><summary>Match awards</summary><p>Best Detective counts successful exposures you helped cause. Best Disguise counts paired rounds where you scored. Most Exposed counts rounds exposed. Lone Wolf counts solo wins. Full-match players can share awards. Awards add no points.</p></details>
  <details><summary>Team sizes</summary><p>With 3–4 players the host can set team sizes or keep them random. Larger groups play in pairs with one solo if odd. If someone leaves mid-round, include them in your guesses.</p></details>`)
  case 'show':join=true;home();return
@@ -516,17 +633,19 @@ document.addEventListener('click',async e=>{
   if(op==='share')return shareText(text)
   try{await navigator.clipboard.writeText(text);notice('Copied')}catch{prompt('Copy',text)}return}
  case 'qr':pop('<h2>Scan to join</h2><canvas></canvas>');return window.qr.toCanvas($('canvas'),inviteURL(code),{width:254})
- case 'menu':for(const key of expanded)if(key.startsWith('room-'))expanded.delete(key);return pop('<h2>Room</h2>'+btn('display','Table display','ghost')+fullButton()+(s.host===s.me&&['Discussion','Voting'].includes(s.phase)?btn('cancel','Cancel round','danger'):'')+roster(true,true)+(s.me===s.host?(!s.ids.length?btn('reset','Reset match'):'')+btn('close','Close lobby','danger'):'')+btn('leave','Leave room'))
+ case 'menu':for(const key of expanded)if(key.startsWith('room-'))expanded.delete(key);return pop('<h2>Room</h2>'+(s.redeal?btn('redeal','🎲 Reroll topic','primary')+'<p class="hint">Same teams, new words. Votes this round are cleared.</p>':'')+btn('display','Table display','ghost')+fullButton()+(s.host===s.me&&['Discussion','Voting'].includes(s.phase)?btn('cancel','Cancel round','danger'):'')+roster(true,true)+(s.me===s.host?(!s.ids.length?btn('reset','Reset match'):'')+btn('close','Close lobby','danger'):'')+btn('leave','Leave room'))
  case 'disconnect':offline=false;return leave()
  case 'leave':dialog.close();return send('leave')
  case 'start':{
-  const multiplier=s.round?factor():$('#limit').value==='Unlimited'?1:enteredFactor()
-  if(!(multiplier>0&&Number.isSafeInteger(Math.round(multiplier*200))&&Number(multiplier.toFixed(2))===multiplier)){
+  const unlimited=!s.round&&$('#limit').value==='Unlimited'
+  const semi=s.round?s.semi??1:unlimited?1:parseFactor($('#semi').value)
+  const multiplier=s.round?factor():unlimited?1:parseFactor($('#multiplier').value)
+  if(!validFactor(semi)||!validFactor(multiplier)){
    $('.setup').open=true
-   $('#multiplier').focus()
+   $(validFactor(semi)?'#multiplier':'#semi').focus()
    return notice('Enter a positive multiplier with up to two decimals.')
   }
-  return send(op,{excluded:excluded(),multiplier,mode:$('#mode')?.value,roster:s.players.filter(p=>!p.left).length,topic:$('#topic').value,needed:s.round?s.needed:+$('input[name=needed]:checked').value,seconds:+$('#seconds').value||0,limit:+$('#limit').value||0,custom:$('#custom').value})
+  return send(op,{excluded:excluded(),semi,multiplier,mode:$('#mode')?.value,roster:s.players.filter(p=>!p.left).length,topic:$('#topic').value,needed:s.round?s.needed:+$('input[name=needed]:checked').value,seconds:+$('#seconds').value||0,limit:+$('#limit').value||0,custom:$('#custom').value})
  }
  case 'reveal':if(offline)return notice('Reconnect to reveal');if(!s.word){if(!busy||busy.op==='sync')return send('reveal');return}reveal=!reveal;break
  case 'pick':partner=id;break
@@ -553,10 +672,10 @@ document.addEventListener('click',async e=>{
   const i=+id
   flipped.has(i)?flipped.delete(i):flipped.add(i)
   const prev=e.target.closest('button').getBoundingClientRect().top
-  render(op)
+  render('flip')
   const card=$('[data-a="flip:'+i+'"]')
   scrollBy(0,card.getBoundingClientRect().top-prev)
-  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)card.animate([{transform:'perspective(900px) rotateY(-75deg)',opacity:.4},{transform:'none',opacity:1}],{duration:240,easing:'ease-out'})
+  flipIn(card)
   return
  }
  case 'remove':case 'close':case 'reset':case 'cancel':
@@ -587,6 +706,11 @@ window.addEventListener('hashchange',()=>{
 window.addEventListener('online',wake)
 document.addEventListener('visibilitychange',()=>document.hidden?suspend():wake())
 setInterval(()=>{if(!tv&&(s||offline&&code&&key&&!$('#name'))&&!document.hidden)send('sync')},3000)
-setInterval(()=>{if(s?.until&&$('#clock'))$('#clock').textContent=Math.max(0,Math.ceil((s.until-Date.now()-delta)/1000))+'s'},300)
+setInterval(()=>{
+ const clock=$('#clock')
+ if(!s?.until||!clock)return
+ const left=Math.max(0,Math.ceil((s.until-Date.now()-delta)/1000))
+ clock.textContent=left+'s';clock.classList.toggle('urgent',left<=10)
+},300)
 if(tv)startTV()
 else if(code&&key){main.textContent='Reconnecting…';send('sync')}else home()

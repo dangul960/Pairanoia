@@ -3,7 +3,8 @@ import {init,act,score,validate,packs,watch} from './rounds.mjs'
 import {topics} from './deck.mjs'
 import {layouts} from './layouts.mjs'
 const keys=Object.keys(topics)
-assert.equal(keys.length,105)
+assert.equal(keys.length,102)
+for(const gone of ['Space','Hotel','Outerwear and uniforms'])assert(!keys.includes(gone),gone)
 for(const [title,words] of Object.entries(topics)){
  assert.equal(words.length,24,title)
  assert.equal(new Set(words.map(w=>w.normalize('NFKC').trim().toLowerCase())).size,24,title)
@@ -30,7 +31,7 @@ for(let n=3;n<=20;n++){
  if(n<20)assert.throws(()=>go(99,'join',{name:'  ｐ  0  '}),/taken/)
  for(let k=0;k<12;k++){
   const mode=n<=4?[...layouts(n),'Random'][k%(layouts(n).length+1)]:layouts(n)[0]
-  const opts={topic:keys[rounds%keys.length],mode,limit:3,seconds:0,multiplier:[2.25,1,0.75,3][Math.floor(k/3)],needed:Math.floor(k/3)%2+1}
+  const opts={topic:keys[rounds%keys.length],mode,limit:3,seconds:0,multiplier:[2.25,1,0.75,3][Math.floor(k/3)],semi:[1.5,1,2,1.25][Math.floor(k/3)],needed:Math.floor(k/3)%2+1}
   if(!k)for(const multiplier of [0,-1,1.234,Infinity])assert.throws(()=>go(0,"start",{...opts,multiplier}))
   const start=go(0,'start',opts)
   assert.equal(new Set(start.board).size,16)
@@ -49,7 +50,7 @@ for(let n=3;n<=20;n++){
    assert.throws(()=>go(i,'vote',ballot))
   }
   assert.equal(s.phase,'Results')
-  for(const t of s.teams)for(const id of t.ids)assert.equal(s.result.points[id],k%2&&n-t.ids.length>=opts.needed?0:s.round===3?2*opts.multiplier:2)
+  for(const t of s.teams)for(const id of t.ids)assert.equal(s.result.points[id],k%2&&n-t.ids.length>=opts.needed?0:2*[1,opts.semi,opts.multiplier][s.round-1])
   const end=s.round===3
   go(0,end?'reset':'next')
   if(!end)assert.throws(()=>go(0,'start',{...opts,multiplier:7}))
@@ -79,8 +80,8 @@ console.log({rounds,ballots,topics:keys.length})
  const s=init('ABCDE23')
  const go=(key,op,data={})=>act(s,{key,op,name:key,guard:true,rev:s.rev,dealId:s.dealId,...data},100)
  for(const k of ['X','Y','Z'])go(k,'join')
- const excluded=keys.filter(t=>!['Science','Space'].includes(t))
- const cfg={mode:'2+1',topic:'Random',excluded,limit:3,seconds:120,multiplier:1.75,needed:1}
+ const excluded=keys.filter(t=>!['Science','History'].includes(t))
+ const cfg={mode:'2+1',topic:'Random',excluded,limit:3,seconds:120,multiplier:1.75,semi:1.25,needed:1}
  assert.throws(()=>go('X','start',{...cfg,topic:'Food'}))
  assert.throws(()=>go('X','start',{...cfg,excluded:keys}))
  const start=go('X','start',cfg)
@@ -89,7 +90,7 @@ console.log({rounds,ballots,topics:keys.length})
  assert.throws(()=>go('Y','reroll'))
  const next=go('X','reroll')
  assert.notEqual(next.topic,start.topic)
- assert.deepEqual(new Set([next.topic,start.topic]),new Set(['Science','Space']))
+ assert.deepEqual(new Set([next.topic,start.topic]),new Set(['Science','History']))
  assert.deepEqual(s.teams.map(t=>t.ids),members)
  assert.throws(()=>go('Z','reveal',{dealId:start.dealId}))
  const card=go('Y','reveal')
@@ -97,7 +98,7 @@ console.log({rounds,ballots,topics:keys.length})
  assert.throws(()=>go('X','reroll'))
  const screen=JSON.parse(JSON.stringify(watch(s,100)))
  for(const k of ['teams','votes','word','me','settings','result'])assert(!(k in screen))
- assert.deepEqual(Object.keys(screen.players[0]).sort(),['name','played','points'])
+ assert.deepEqual(Object.keys(screen.players[0]).sort(),['hits','name','played','points'])
  for(let j=0;j<3;j++){
   if(j){go('X','next');go('X','start',cfg)}
   go('X','open')
@@ -113,4 +114,48 @@ console.log({rounds,ballots,topics:keys.length})
  assert.deepEqual(again.settings,cfg)
  assert(again.players.every(p=>!p.points&&!p.played&&!p.history.length))
  console.log('Exclusions, display privacy, reroll locks and rematch passed')
+}
+{
+ // Defaults: 1×, 1.5×, 2×. Ties on points break on teams exposed.
+ const s=init('ABCDE45')
+ const go=(key,op,data={})=>act(s,{key,op,name:key,guard:true,rev:s.rev,dealId:s.dealId,...data},100)
+ for(const k of ['P','Q','R'])go(k,'join')
+ const cfg={mode:'2+1',topic:'Random',limit:3,seconds:0,needed:1}
+ const vote=(key,right)=>{
+  const id=s.players.find(p=>p.key===key).id,mine=s.teams.find(t=>t.ids.includes(id)),other=s.teams.find(t=>t!==mine)
+  go(key,'vote',{partner:mine.ids.find(x=>x!==id)??id,groups:[other.ids],words:[right?other.word:s.board.find(w=>w!==mine.word&&w!==other.word)]})
+ }
+ for(const weight of [1,1.5,2]){
+  go('P','start',cfg);go('P','open')
+  for(const k of ['P','Q','R'])vote(k,false)
+  assert.equal(s.result.weight,weight)
+  for(const p of s.players)assert.equal(s.result.points[p.id],2*weight)
+  if(s.round<3)go('P','next')
+ }
+ assert.equal(s.result.leaders.length,3)
+ go('P','rematch')
+ assert.deepEqual([s.settings.semi,s.settings.multiplier],[1.5,2])
+ for(let j=0;j<3;j++){
+  if(j){go('P','next');go('P','start',cfg)}
+  go('P','open')
+  for(const k of ['P','Q','R'])vote(k,false)
+ }
+ s.phase='Voting';s.round=2;s.votes={}
+ s.players.forEach(p=>Object.assign(p,{points:5,played:2,hits:0}))
+ s.players[1].hits=2
+ for(const k of ['P','Q','R'])vote(k,false)
+ assert.deepEqual(s.result.leaders,[s.players[1].id])
+ // Room-settings reroll works after cards are open and mid-vote.
+ go('P','reset');go('P','start',cfg);go('P','reveal')
+ assert.throws(()=>go('P','reroll'),/already open/)
+ go('P','open');vote('Q',true)
+ assert.throws(()=>go('Q','reroll',{force:true}),/Host only/)
+ const before=s.dealId,teams=s.teams.map(t=>t.ids.slice()),topic=s.topic
+ const next=go('P','reroll',{force:true})
+ assert(next.redeal&&next.phase==='Discussion'&&next.round===0&&next.topic!==topic)
+ assert.notEqual(s.dealId,before)
+ assert.deepEqual(s.teams.map(t=>t.ids),teams)
+ assert.deepEqual(s.votes,{})
+ assert.throws(()=>go('Q','vote',{dealId:before,partner:s.ids[0],groups:[],words:[]}),/ended/)
+ console.log('Default multipliers, tiebreak and mid-round reroll passed')
 }

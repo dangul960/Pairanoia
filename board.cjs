@@ -25,13 +25,14 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict')
  await h.click('#dismiss')
  await h.click('.setup summary')
  await h.waitForFunction(()=>document.querySelectorAll('#mode option').length===4)
- assert.equal(await h.inputValue('#multiplier'),'1')
+ assert.equal(await h.inputValue('#semi'),'1.5')
+ assert.equal(await h.inputValue('#multiplier'),'2')
  assert.equal(await h.inputValue('input[name=needed]:checked'),'2')
  await h.getByLabel('1 valid vote',{exact:true}).check()
  assert.equal(await h.inputValue('input[name=needed]:checked'),'1')
  await h.getByLabel('2+ valid votes',{exact:true}).check()
  await click(h,'filters')
- assert.equal(await h.locator('.topicList input').count(),105)
+ assert.equal(await h.locator('.topicList input').count(),102)
  await h.fill('#findTopic','coffee shop')
  await h.locator('.topicList input:visible').uncheck()
  await click(h,'applyTopics')
@@ -52,7 +53,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict')
    await pages[1].waitForFunction(t=>document.querySelector('.center h2')?.textContent===t,await h.innerText('.center h2'))
    await tv.screenshot({path:'/tmp/tv.png'})
   }
-  const words=await Promise.all(pages.map(async p=>{
+  let words=await Promise.all(pages.map(async p=>{
    await click(p,'reveal')
    const word=await p.innerText('.secret strong')
    assert((await p.locator('.tiles span').allTextContents()).includes(word))
@@ -60,7 +61,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict')
    return word
   }))
   assert(await h.evaluate(()=>window.pulses.length>0))
-  const board=await h.locator('.tiles span').allTextContents()
+  let board=await h.locator('.tiles span').allTextContents()
   assert.equal(new Set(board).size,16)
   for(const p of pages)assert.deepEqual(await p.locator('.tiles span').allTextContents(),board)
   if(!round){
@@ -70,6 +71,20 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict')
    assert(await secret.evaluate(el=>el.isConnected))
   }
   await h.waitForSelector('[data-a=reroll]',{state:'detached'})
+  if(!round){
+   // Room settings reroll still works once cards are open.
+   const before=await h.innerText('.center h2')
+   await click(h,'menu');await click(h,'redeal')
+   await h.waitForFunction(t=>document.querySelector('.center h2')?.textContent!==t,before)
+   await h.waitForSelector('dialog',{state:'hidden'})
+   const topic=await h.innerText('.center h2')
+   board.length=0;words.length=0
+   for(const p of pages){
+    await p.waitForFunction(t=>document.querySelector('.center h2')?.textContent===t,topic)
+    await click(p,'reveal');words.push(await p.innerText('.secret strong'));await click(p,'reveal')
+   }
+   board.push(...await h.locator('.tiles span').allTextContents())
+  }
   await click(h,'open')
   for(const [i,p] of pages.entries()){
    await p.waitForSelector('.grid')
@@ -94,6 +109,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict')
   }
   await h.waitForSelector('.flip')
   assert(await h.evaluate(()=>Array.isArray(window.pulses.at(-1))))
+  if(round===1)assert.match(await h.innerText('main'),/1\.5×/)
   if(round===2)assert.match(await h.innerText('main'),/2\.25×/)
   assert.equal(await h.locator('.flip').count(),new Set(words).size)
   for(let k=0;k<new Set(words).size;k++){
@@ -105,6 +121,17 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict')
    if(!round&&!k)await h.screenshot({path:'/tmp/cards.png',animations:'disabled'})
    await click(h,'flip:'+k)
   }
+  if(round===2){
+   assert.equal(await h.locator('.award,.personName').count(),0)
+   await h.screenshot({path:'/tmp/lastround.png',animations:'disabled'})
+   await click(h,'finale')
+   await h.waitForTimeout(2300);await h.screenshot({path:'/tmp/finale-moving.png'})
+   await h.waitForTimeout(5200);await h.screenshot({path:'/tmp/finale.png',fullPage:true})
+   assert(await h.locator('.podium .step').count()>0)
+   assert.equal(await h.locator('.confetti').count(),0)
+   assert.equal(await h.locator('.board-list .person').count(),4)
+  }else await h.screenshot({path:'/tmp/results-'+round+'.png',fullPage:true,animations:'disabled'})
+  assert(await h.evaluate(()=>document.body.scrollWidth<=innerWidth))
   assert.equal(await h.locator('.history:visible').count(),0)
   const first=h.locator('.personName').first()
   await first.click()
@@ -117,7 +144,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict')
   if(round<2){await click(h,'next');await h.waitForSelector('.code')}
   console.log(mode,'passed')
  }
- await tv.waitForSelector('.tvTeams')
+ await tv.waitForSelector('.podium',{timeout:25000})
+ await tv.waitForTimeout(3000);await tv.screenshot({path:'/tmp/tv-final.png'})
  assert(await h.locator('.award').count()>0)
  await click(h,'rematch')
  await h.waitForSelector('.secret')
