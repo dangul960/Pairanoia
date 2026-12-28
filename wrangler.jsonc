@@ -2,6 +2,9 @@
  "name":"pairanoia","main":"worker.mjs","compatibility_date":"2026-06-01",
  "durable_objects":{"bindings":[{"name":"ROOM","class_name":"Room"}]},
  "migrations":[{"tag":"v1","new_sqlite_classes":["Room"]}],
- "ratelimits":[{"name":"LIMIT","namespace_id":"9361","simple":{"limit":30,"period":60}}],
+ "ratelimits":[{"name":"LIMIT","namespace_id":"9361","simple":{"limit":30,"period":60}},
+  {"name":"TRAFFIC","namespace_id":"9362","simple":{"limit":900,"period":60}},
+  {"name":"SEAT","namespace_id":"9363","simple":{"limit":90,"period":60}},
+  {"name":"MEDIA","namespace_id":"9364","simple":{"limit":120,"period":60}}],
  "assets":{"directory":"dist","binding":"ASSETS"}
 }

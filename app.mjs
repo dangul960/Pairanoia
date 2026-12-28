@@ -2,7 +2,7 @@ import {layouts,remaining} from './layouts.mjs'
 import api,{homeURL} from './config.mjs?v=home16'
 import {topics,packs} from './deck.mjs?v=topics15'
 const $=q=>document.querySelector(q),main=$('main'),dialog=$('dialog'),invite=location.hash.slice(1).toUpperCase()
-let code=invite||localStorage.pairanoiaRoom||'',key=localStorage['pairanoia-'+code],s,busy=null,offline=false,join=!!invite,reveal=false,partner,groups=[],pending=[],timer,settings={},delta=0
+let code=invite||localStorage.pairanoiaRoom||'',key=!!(localStorage['pairanoia-'+code]||localStorage['seat-'+code]||code&&code===localStorage.pairanoiaRoom),s,busy=null,offline=false,join=!!invite,reveal=false,partner,groups=[],pending=[],timer,settings={},delta=0
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const btn=(a,t,c='',disabled=false)=>`<button data-a="${a}" class="${c}" ${disabled?'disabled':''}>${t}</button>`
 // Only a moving mouse should highlight a button. Touch browsers can retain
@@ -147,12 +147,14 @@ function startTV(){
  main.className='tv'
  main.innerHTML='<header><b>Pairanoia · Table display</b>'+fullButton()+btn('exitTV','Exit','ghost')+'</header><section id="broadcast">Connecting…</section>'
  let last='',until=0,offset=0
- const watchKey=crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')
+ let delay=3000
  async function poll(){
   if(document.hidden){setTimeout(poll,3000);return}
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000)
   try{
-   const r=await fetch(api,{method:'POST',body:JSON.stringify({op:'watch',code:tv,v:3,key:watchKey}),signal:controller.signal})
+   const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'watch',code:tv,v:3}),signal:controller.signal})
+   if(!r.ok){if(r.status===429)delay=8000;throw Error()}
+   delay=3000
    const {now,...view}=await r.json()
    if(view.error){$('#broadcast').textContent='Display unavailable. Check the lobby code or ask the host for a new link.';return}
    offset=now-Date.now();until=view.until
@@ -167,9 +169,9 @@ function startTV(){
     if(phase==='Lobby')window.qr.toCanvas($('#broadcast canvas'),inviteURL(tv),{width:200})
     last=fingerprint
    }
-  }catch{last='';$('#broadcast').textContent='Reconnecting…'}
+  }catch{delay=Math.min(delay*2,60000);last='';$('#broadcast').textContent='Reconnecting…'}
   finally{clearTimeout(timeout)}
-  setTimeout(poll,3000)
+  setTimeout(poll,delay)
  }
  setInterval(()=>{if(until&&$('#tvTimer'))$('#tvTimer').textContent=Math.max(0,Math.ceil((until-Date.now()-offset)/1000))+'s'},300)
  poll()
@@ -210,7 +212,10 @@ function leave(){
  delete localStorage.pairanoiaRoom;code='';s=key=null;join=false;history.replaceState(null,'',location.pathname);dialog.close();home()
 }
 function reset(){expanded.clear();flipped.clear();words=[];pickWord="";solo=false;partner=undefined;pending=[];groups=[];reveal=false}
+let retryAt=0,backoff=0
 async function send(op,data={}){
+ if(Date.now()<retryAt&&op==='sync')return
+
  if(!api){home();notice('Multiplayer server pending deployment.');return}
  if(busy){
   if(op==='sync')return
@@ -223,13 +228,23 @@ async function send(op,data={}){
  let action=main.querySelector('[data-a="'+op+'"]')
  if(action){action.disabled=true;action.setAttribute('aria-busy','true')}
  try{
-  let res=await fetch(api,{method:'POST',body:JSON.stringify({v:3,key,code,op,guard:true,rev:s?.rev,dealId:s?.dealId,...data}),signal:task.controller.signal})
+  let res=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({v:3,key:op==='create'?undefined:localStorage['pairanoia-'+code],code,op,guard:true,rev:s?.rev,dealId:s?.dealId,...data}),signal:task.controller.signal})
+  if(busy!==task)return
+  if(res.status===429){
+   backoff=Math.min(60000,Math.max(15000,backoff*2))
+   retryAt=Date.now()+backoff+Math.random()*2000
+   if(!s&&op!=='sync')home();else if(!s)offline=true
+   notice('Busy network. Try again in '+Math.ceil(backoff/1000)+' seconds.')
+   return
+  }
+  if(!res.ok)throw Error()
   let next=await res.json()
+  backoff=retryAt=0
   if(busy!==task)return
   if(op==='join'&&next.error)sessionStorage.removeItem('joining-'+code)
   if(next.left||next.error==='Session unavailable'&&op==='sync'&&!s){
    const previous=code
-   if(!next.left)delete localStorage['pairanoia-'+previous]
+   delete localStorage['pairanoia-'+previous];delete localStorage['seat-'+previous]
    leave()
    if(op==='sync'){
     code=previous;join=true;home()
@@ -237,7 +252,7 @@ async function send(op,data={}){
    }
    return
   }
-  if(next.closed||next.error==='Session unavailable'){delete localStorage['pairanoia-'+code];leave();notice('Session closed or expired.');return}
+  if(next.closed||next.error==='Session unavailable'){delete localStorage['pairanoia-'+code];delete localStorage['seat-'+code];leave();notice('Session closed or expired.');return}
   if(next.error?.startsWith('Older room'))leave()
   if(next.error){notice(next.error);if(!s)home();return}
   const transition=!s||s.phase!==next.phase||s.round!==next.round||s.dealId!==next.dealId
@@ -255,7 +270,7 @@ async function send(op,data={}){
    settings={...cfg,limit:cfg.limit||'Unlimited',seconds:cfg.seconds||'Off'}
   }
   if(transition){lastScreen='';reset();dialog.close();scrollTo(0,0)}
-  code=next.code;localStorage.pairanoiaRoom=code;localStorage['pairanoia-'+code]=key
+  code=next.code;localStorage.pairanoiaRoom=code;key=true;delete localStorage['pairanoia-'+code];localStorage['seat-'+code]='1'
   if(op==='join')sessionStorage.removeItem('joining-'+code)
   if(location.hash!=='#'+code||location.search)history.replaceState(null,'',location.pathname+'#'+code)
   delta=next.now-Date.now()
@@ -265,7 +280,7 @@ async function send(op,data={}){
   if(transition||player(s.me)?.submitted)restoreDraft()
   if(op==='reveal'&&s.word&&!document.hidden&&s.phase==='Discussion')reveal=true
   if(redraw||op==='reveal')render(op==='reveal'?'reveal':'')
- }catch(e){if(busy!==task)return;offline=true;reveal=false;if(s)render();else if(op==='sync'){main.innerHTML='<p>Reconnecting…</p>'+btn('disconnect','Return home')}else home();notice('Connection lost. Check your network.')}
+ }catch(e){if(busy!==task)return;backoff=Math.min(60000,backoff*2||3000);retryAt=Date.now()+backoff;offline=true;reveal=false;if(s)render();else if(op==='sync'){main.innerHTML='<p>Reconnecting…</p>'+btn('disconnect','Return home')}else home();notice('Connection lost. Check your network.')}
  finally{clearTimeout(timeout);if(busy===task)busy=null;if(action){action.disabled=false;action.removeAttribute('aria-busy')}}
 }
 const guest=p=>!!s.limit&&p.played<s.round
@@ -495,9 +510,6 @@ document.addEventListener('click',async e=>{
   if(busy)return
   if(!$('#name').value.trim())return notice('Enter your name')
   if(op==='join'&&!/^[A-Z2-9]{7}$/.test(code))return notice('Enter a seven-character lobby code')
-  // Reuse this seat on retry if the server accepted a join but its reply was lost.
-  key=(op==='join'&&(localStorage['pairanoia-'+code]||sessionStorage['joining-'+code]))||crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')
-  if(op==='join')sessionStorage['joining-'+code]=key
   return send(op,{name:$('#name').value})
  case 'copy':case 'share':{
   let text=op==='copy'?inviteURL(code):'Pairanoia · '+s.round+' rounds\n'+standings().map(p=>p.name+(guest(p)?' (guest)':'')+' · '+p.points).join('\n')
