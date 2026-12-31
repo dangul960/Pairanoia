@@ -25,12 +25,15 @@ function setupDemo(video){
  const play=$('#demoPlay'),seek=$('#demoSeek'),clock=$('#demoTime')
  const replay=$('#demoReplay')
  const time=n=>'0:'+String(Math.floor(n)).padStart(2,'0')
+ // Safari loads little before the first play, so a seek made then has to wait.
+ let pending=null,scrubbing=false
  function sync(){
   play.setAttribute('aria-label',video.paused?'Play':'Pause')
   play.disabled=video.ended
   replay.classList.toggle('ended',video.ended)
-  seek.value=video.currentTime
-  clock.textContent=time(video.currentTime)+' / 0:53'
+  const at=pending??video.currentTime
+  if(!scrubbing)seek.value=at
+  clock.textContent=time(scrubbing?Number(seek.value):at)+' / 0:53'
  }
  let closed=false
  function start(){
@@ -43,7 +46,12 @@ function setupDemo(video){
   if(video.ended)video.currentTime=0
   start()
  }
+ video.addEventListener('loadedmetadata',()=>{
+  if(pending===null)return
+  video.currentTime=pending;pending=null
+ })
  replay.onclick=()=>{
+  pending=null
   video.currentTime=0
   start()
  }
@@ -56,7 +64,8 @@ function setupDemo(video){
  seek.oninput=async()=>{
   target=Number(seek.value)
   if(!video.readyState){
-   video.currentTime=target
+   pending=target;sync()
+   if(video.networkState===video.NETWORK_IDLE)video.load()
    return
   }
   if(localURL||(video.seekable.length&&video.seekable.end(0)>0)){
@@ -80,6 +89,21 @@ function setupDemo(video){
    if(!closed)video.currentTime=target
   }
  }
+ // iOS Safari only drags a range input by its thumb and can scroll the dialog
+ // instead, so a press or drag anywhere on the bar is handled here.
+ const scrub=e=>{
+  const box=seek.getBoundingClientRect(),thumb=16
+  seek.value=Math.max(0,Math.min(1,(e.clientX-box.left-thumb/2)/(box.width-thumb)))*seek.max
+  seek.dispatchEvent(new Event('input'))
+  sync()
+ }
+ seek.onpointerdown=e=>{
+  if(e.button)return
+  e.preventDefault();scrubbing=true
+  seek.setPointerCapture(e.pointerId);scrub(e)
+ }
+ seek.onpointermove=e=>{if(scrubbing)scrub(e)}
+ seek.onpointerup=seek.onpointercancel=()=>{scrubbing=false;sync()}
  video.onerror=()=>{if(!closed){$('#demoBar').hidden=true;video.controls=true}}
  dialog.addEventListener('close',()=>{
   closed=true
